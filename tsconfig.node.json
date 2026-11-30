@@ -1,0 +1,23 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "vitest.config.*",
+    "API/**/*",
+    "scripts/**/*",
+    "shared/**/*"
+  ],
+  "compilerOptions": {
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.node.tsbuildinfo",
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@root/*": [
+        "./*"
+      ],
+      "@shared/*": [
+        "./shared/*"
+      ]
+    }
+  }
+}

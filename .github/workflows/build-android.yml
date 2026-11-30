@@ -1,0 +1,138 @@
+name: Build APK & Release
+
+# 中国安卓魔改系统特化版：构建分架构 APK，并发布到固定标签 latest 的 Release
+on:
+  push:
+    branches: [main, master, Android, dev]
+    tags: ["v*"]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  pull_request:
+    branches: [main, master, Android, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  JAVA_VERSION: "21"
+  NODE_VERSION: "24"
+
+jobs:
+  # 静态校验：先生成自动导入/组件类型声明，再跑 vue-tsc。失败不阻塞 APK 交付，仅作为信号。
+  verify:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --no-frozen-lockfile
+      - name: 生成 Web 产物与类型声明
+        run: pnpm build:web
+      - name: 类型检查
+        run: pnpm typecheck:web
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: gradle
+      - name: 准备 Android SDK
+        uses: android-actions/setup-android@v3
+      - name: 安装 SDK 平台与构建工具
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: 安装依赖
+        # 本仓库的 package.json 相对上游做过 Android 化裁剪，锁文件由 pnpm 现场收敛
+        run: pnpm install --no-frozen-lockfile
+      - name: 恢复签名密钥（可选）
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            printf "storeFile=release.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+              "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > android/key.properties
+            echo "已使用仓库 Secrets 中的正式签名"
+          else
+            echo "未配置签名 Secrets，回退 debug 签名（仍可安装）"
+          fi
+      - name: 构建 WebView 资源与内嵌 Node 服务
+        run: pnpm build:android
+      - name: 构建 Release APK
+        run: |
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: 收集并按 ABI 重命名 APK
+        id: collect
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p dist
+          shopt -s nullglob
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            abi="$(basename "$f" .apk | sed -E 's/.*-(armeabi-v7a|arm64-v8a|x86|x86_64)$/\1/')"
+            if [ "$abi" = "$(basename "$f" .apk)" ]; then abi="universal"; fi
+            cp "$f" "dist/SPlayer-CN-Android-${VERSION}-${abi}.apk"
+          done
+          shopt -s nullglob
+          apks=(dist/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "::error::未生成任何 APK，检查 assembleRelease 输出目录"
+            ls -la android/app/build/outputs/apk/release || true
+            exit 1
+          fi
+          ls -lh dist
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPlayer-CN-Android-APKs
+          path: dist/*.apk
+          retention-days: 14
+      - name: 发布 latest Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: SPlayer CN Android (latest)
+          make_latest: true
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            ## SPlayer CN Android Next
+
+            - 版本：`${{ steps.collect.outputs.version }}`
+            - 构建来源：`${{ github.sha }}`（${{ github.ref_name }}）
+            - 架构：arm64-v8a / armeabi-v7a / x86 / x86_64 分架构安装包（按设备选择）
+            - 特性：中国 ROM 后台保活（默认零通知）、官方插件系统、手机端 UI 适配
+
+            > 本标签为滚动更新标签，每次构建都会覆盖为最新产物；签名如果在仓库 Secrets 中配置了
+            > `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`
+            > 则使用正式签名，否则使用 debug 签名（可直接安装，但覆盖安装需签名一致）。
+          files: dist/*.apk
