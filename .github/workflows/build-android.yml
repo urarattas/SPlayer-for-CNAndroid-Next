@@ -146,6 +146,25 @@ jobs:
             echo "$CHANGELOG"
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
+      - name: 清理旧版本安装包
+        # 发布标签固定，action-gh-release 只会追加资产；不清理会让 Release 里堆积历史版本，
+        # 客户端也可能因此比较到旧包的版本号
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "尚无 nightly Release，跳过清理"
+            exit 0
+          fi
+          gh release view nightly --repo "${{ github.repository }}" --json assets -q '.assets[].name' |
+            while read -r name; do
+              [ -n "$name" ] || continue
+              gh release delete-asset nightly "$name" --repo "${{ github.repository }}" --yes || true
+            done
+          echo "已清理 nightly Release 的旧资产"
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:

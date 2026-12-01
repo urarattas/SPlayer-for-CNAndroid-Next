@@ -1827,18 +1827,38 @@ const extractVersionFromAssetName = (name: string): string | null => {
   return match ? match[1] : null;
 };
 
-/** 按设备首选 ABI 挑选安装包，缺失时回落到 arm64 */
+/**
+ * 挑选要下载的安装包
+ *
+ * Release 里可能残留历史版本的资产，因此不能取「第一个 ABI 匹配」，
+ * 必须按版本号取最大者，否则会拿旧包与本地版本比较，永远提示已是最新。
+ * @param assets - Release 资产列表
+ * @param abi - 设备首选 ABI
+ * @returns 该 ABI 下版本最高的安装包及其版本号
+ */
 const pickAndroidReleaseAsset = (
   assets: AndroidReleaseAsset[],
   abi: string,
-): AndroidReleaseAsset | null => {
-  const candidates = assets.filter((asset) => asset.name.endsWith(".apk"));
+): { asset: AndroidReleaseAsset; version: string } | null => {
   const preferred = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"].includes(abi) ? abi : "arm64-v8a";
+  const parsed = assets
+    .filter((asset) => asset.name.endsWith(".apk"))
+    .map((asset) => ({ asset, version: extractVersionFromAssetName(asset.name) }))
+    .filter((item): item is { asset: AndroidReleaseAsset; version: string } => item.version !== null);
+
+  /** 取版本号最大的一项 */
+  const pickMax = (
+    list: { asset: AndroidReleaseAsset; version: string }[],
+  ): { asset: AndroidReleaseAsset; version: string } | null =>
+    list.reduce<{ asset: AndroidReleaseAsset; version: string } | null>(
+      (best, item) => (best === null || compareAppVersion(item.version, best.version) > 0 ? item : best),
+      null,
+    );
+
   return (
-    candidates.find((asset) => asset.name.endsWith(`-${preferred}.apk`)) ??
-    candidates.find((asset) => asset.name.endsWith("-arm64-v8a.apk")) ??
-    candidates[0] ??
-    null
+    pickMax(parsed.filter((item) => item.asset.name.endsWith(`-${preferred}.apk`))) ??
+    pickMax(parsed.filter((item) => item.asset.name.endsWith("-arm64-v8a.apk"))) ??
+    pickMax(parsed)
   );
 };
 
@@ -1872,8 +1892,9 @@ const checkAndroidUpdate = async (manual: boolean): Promise<UpdateState> => {
   try {
     const build = await SPlayerUpdate.getBuildInfo();
     const release = await fetchAndroidNightlyRelease();
-    const asset = pickAndroidReleaseAsset(release.assets, build.abi);
-    const remoteVersion = asset ? extractVersionFromAssetName(asset.name) : null;
+    const picked = pickAndroidReleaseAsset(release.assets, build.abi);
+    const asset = picked?.asset ?? null;
+    const remoteVersion = picked?.version ?? null;
     if (!asset || !remoteVersion) {
       return publishAndroidUpdate({ phase: "upToDate", meta: null }, "upToDate", manual);
     }
