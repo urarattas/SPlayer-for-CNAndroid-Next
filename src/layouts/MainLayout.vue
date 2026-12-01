@@ -222,17 +222,6 @@ const mainBottomInset = computed(() => {
   return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap))`;
 });
 
-/** 顶部渐隐遮罩位置：内容滚到顶栏下方时自然淡出 */
-const topFadeStyle = computed(() => {
-  if (!useMobileLayout.value) return undefined;
-  return {
-    top: "calc(52px + var(--safe-area-top))",
-    height: "16px",
-    background:
-      "linear-gradient(to bottom, rgb(var(--s-surface)) 0%, rgb(var(--s-surface) / 0.7) 45%, transparent 100%)",
-  };
-});
-
 /**
  * 底部渐隐遮罩位置
  *
@@ -364,13 +353,6 @@ watch(isPlayerExpanded, (expanded) => {
   </div>
 
   <!-- 底部播放栏 -->
-    <!-- 顶栏下方过渡：避免内容被顶栏硬切 -->
-    <div
-      v-if="useMobileLayout"
-      class="pointer-events-none fixed inset-x-0 z-40"
-      :style="topFadeStyle"
-    />
-
     <!-- 内容在悬浮控件上缘自然淡出，避免被硬切 -->
     <div
       v-if="useMobileLayout"
