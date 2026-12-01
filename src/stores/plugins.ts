@@ -7,8 +7,6 @@ export const usePluginsStore = defineStore("plugins", () => {
   const marketPlugins = shallowRef<MarketPlugin[]>([]);
   const marketLoaded = ref(false);
   let unsubscribe: (() => void) | null = null;
-  /** 并发 load() 共享同一个 promise，避免重复订阅/重复全量请求 */
-  let loadPromise: Promise<void> | null = null;
 
   /** 按实时授权展示已就绪插件的菜单 */
   const menuContributions = computed(() =>

@@ -401,7 +401,6 @@ export const useUserStore = defineStore(
      */
     const ensureLikedPlaylist = async (force = false): Promise<void> => {
       if (likedPlaylistSyncPromise) return likedPlaylistSyncPromise;
-      const uid = profile.value?.userId;
       let playlistId = likedPlaylistId.value;
       if (!playlistId && profile.value?.userId) {
         await hydrateContentFromCache(profile.value.userId);
@@ -640,8 +639,7 @@ export const useUserStore = defineStore(
       else next.delete(trackId);
       likedSongIds.value = next;
 
-      // 乐观更新内存中的红心曲目列表；tracksChanged 同时用于失败回滚时判断是否需要重写缓存
-      const prevLikedTracks = likedPlaylistTracks.value;
+      // 乐观更新内存中的红心曲目列表；tracksChanged 用于判断是否需要同步重写缓存
       let tracksChanged = false;
       if (!wasLiked) {
         if (track && !likedPlaylistTracks.value.some((t) => t.id === trackId)) {

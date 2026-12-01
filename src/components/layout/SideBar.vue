@@ -70,8 +70,7 @@ const renderMyHeader = () =>
         options: sourceOptions.value,
         side: "bottom",
         align: "start",
-        "onUpdate:modelValue": (value: string | number) =>
-          (status.myPlaylistSource = value as ContentScope),
+        "onUpdate:modelValue": (value) => (status.myPlaylistSource = value as ContentScope),
       },
       {
         trigger: () =>

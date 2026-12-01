@@ -33,6 +33,10 @@ export type PluginAction =
  */
 export type PluginQuality = "hi-res" | "lossless" | "hq" | "sq" | "lq";
 
+/** 插件类型：音源（解析 URL）/ 控制（监听状态 + 反向控制）；Android 端插件运行时按此推导默认权限 */
+export const PLUGIN_TYPES = ["source", "control"] as const;
+export type PluginType = (typeof PLUGIN_TYPES)[number];
+
 /** 插件可声明的权限清单 */
 export const PLUGIN_GRANTS = ["network", "control", "ui", "library", "api"] as const;
 export type PluginPermissions = Partial<Record<PluginGrant, boolean>>;
@@ -151,6 +155,8 @@ export interface PluginManifest {
   author?: string;
   /** 主页 */
   homepage?: string;
+  /** 插件类型（缺省按音源处理） */
+  type?: PluginType;
   /** 声明的权限 */
   grant: PluginGrant[];
   /** 声明兼容的 Host API 级别 */

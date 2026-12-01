@@ -465,7 +465,7 @@ const albumItems = computed<CoverItem[]>(() => {
         <button
           type="button"
           class="artist-mobile-action artist-mobile-action--primary"
-          :disabled="artist.tracks.length === 0 || activeTab !== 'songs'"
+          :disabled="!artist?.tracks.length || activeTab !== 'songs'"
           @click="handlePlayAll"
         >
           <IconLucidePlay class="size-4 shrink-0" />

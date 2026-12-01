@@ -25,8 +25,9 @@ const applyAndroid = (value: number): void => {
   settingsStore.appearance.pageZoom = value;
 };
 
-/** 写入并应用缩放 */
-const apply = (value: number): void => {
+/** 写入并应用缩放（SNumberInput 清空时会回传 null，此时忽略） */
+const apply = (value: number | null): void => {
+  if (value == null) return;
   if (isAndroid) applyAndroid(value);
   else applyElectron(value);
 };

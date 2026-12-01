@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="collection-mobile-action collection-mobile-action--primary"
-          :disabled="collection.tracks.length === 0"
+          :disabled="!collection?.tracks.length"
           @click="handlePlayAll"
         >
           <IconLucidePlay class="size-4 shrink-0" />

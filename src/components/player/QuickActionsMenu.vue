@@ -737,7 +737,7 @@ const onVolumeChange = (val: number): void => {
 }
 
 .qa-panel--plain .qa-row:hover {
-  background: var(--s-surface-variant / 0.3, rgb(0 0 0 / 0.04));
+  background: rgb(var(--s-surface-bright) / 0.3);
 }
 
 .qa-panel--plain .qa-group-title {
