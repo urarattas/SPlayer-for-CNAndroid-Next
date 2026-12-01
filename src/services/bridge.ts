@@ -213,8 +213,15 @@ interface AndroidNativePlaybackPlugin {
   next: () => Promise<IpcResponse>;
   /** 切上一首（原生队列权威推进） */
   previous: () => Promise<IpcResponse>;
-  /** 播放指定索引的曲目（原生解析并开播；positionMs 为起播进度） */
-  playIndex: (options: { index: number; positionMs?: number }) => Promise<IpcResponse>;
+  /**
+   * 播放指定索引的曲目（原生解析并开播；positionMs 为起播进度）
+   * preloadOnly=true 时只装载并定位到 positionMs，不自动起播（冷启动保持暂停态用）
+   */
+  playIndex: (options: {
+    index: number;
+    positionMs?: number;
+    preloadOnly?: boolean;
+  }) => Promise<IpcResponse>;
   pause: () => Promise<IpcResponse>;
   stop: () => Promise<IpcResponse>;
   seek: (options: { positionMs: number }) => Promise<IpcResponse>;
@@ -2408,11 +2415,22 @@ const bridge = {
       isAndroidNative
         ? getPlaybackPlugin().previous()
         : Promise.resolve({ success: true } as IpcResponse),
-    /** 原生播放指定索引曲目（原生解析并开播；positionMs 为起播进度） */
-    playIndex: (index: number, positionMs = 0): Promise<IpcResponse> =>
+    /**
+     * 原生播放指定索引曲目（原生解析并开播）
+     * @param options - index：队列索引；positionMs：起播进度；preloadOnly：只装载不播放（冷启动恢复用）
+     */
+    playIndex: (options: {
+      index: number;
+      positionMs?: number;
+      preloadOnly?: boolean;
+    }): Promise<IpcResponse> =>
       isAndroidNative
         ? withBridgeTimeout(
-            getPlaybackPlugin().playIndex({ index, positionMs }),
+            getPlaybackPlugin().playIndex({
+              index: options.index,
+              positionMs: options.positionMs ?? 0,
+              preloadOnly: options.preloadOnly ?? false,
+            }),
             PLAYBACK_CALL_TIMEOUT_MS,
             "playIndex",
           )

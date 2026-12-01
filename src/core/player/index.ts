@@ -2,6 +2,7 @@ import type { PlaybackContext, Track } from "@shared/types/player";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@/types/netease";
 import { handleEvent } from "./events";
+import { heartModeQueueSignature } from "@/utils/heartMode";
 import { waitForEmbeddedApiReady } from "@/utils/embeddedApi";
 import type { RepeatMode, ShuffleMode } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
@@ -369,7 +370,7 @@ const loadTrack = async (track: Track | null, context?: PlaybackContext): Promis
     try {
       await mediaSessionManager.syncAndroidPlaybackContext();
       if (myToken !== trackToken) return;
-      await bridge.android.playIndex(status.fmMode ? 0 : status.playIndex);
+      await bridge.android.playIndex({ index: status.fmMode ? 0 : status.playIndex });
     } catch (error) {
       console.warn("[player] android native load failed", error);
       if (myToken === trackToken) status.trackLoading = false;
@@ -464,7 +465,10 @@ export const reloadCurrentTrack = async (forcePlay?: boolean): Promise<boolean> 
     try {
       await mediaSessionManager.syncAndroidApiContext(true);
       if (myToken !== trackToken) return true;
-      await bridge.android.playIndex(status.fmMode ? 0 : status.playIndex, resumePosition);
+      await bridge.android.playIndex({
+      index: status.fmMode ? 0 : status.playIndex,
+      positionMs: resumePosition,
+    });
       if (!shouldPlay) await pause();
       return true;
     } catch (error) {
@@ -536,7 +540,9 @@ export const recoverFromSourceFailure = async (): Promise<void> => {
 export const play = async (): Promise<void> => {
   if (tryRemoteControl("play")) return;
   const status = useStatusStore();
-  if (status.state === "stopped" && status.currentTrack) {
+  // idle / stopped：播放器里没有有效曲目，直接调用 play() 是空操作，
+  // 必须先重新装载当前曲，否则表现为「点了播放没反应，得切一下歌」
+  if ((status.state === "stopped" || status.state === "idle") && status.currentTrack) {
     await loadTrack(status.currentTrack, status.currentPlaybackContext);
     return;
   }
@@ -725,7 +731,9 @@ export const playFrom = async (
   if (isLanSyncReceiver() && !isApplyingRemoteState()) return;
   const status = useStatusStore();
   const media = useMediaStore();
-  // 退出特殊模?  status.heartMode = false;
+  // 退出特殊模式
+  status.heartMode = false;
+  status.heartModeQueueKey = null;
   status.fmMode = false;
   const idx = Math.max(0, Math.min(targetIndex, items.length - 1));
   const isSameTrack = media.track?.id === items[idx]?.id;
@@ -803,7 +811,9 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
 };
 
 /**
- * 进入心动模式：用智能推荐列表替换队列并从头播? * @param tracks - 网易云智能推荐曲? */
+ * 进入心动模式：用智能推荐列表替换队列并从头播放
+ * @param tracks - 网易云智能推荐曲目
+ */
 export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => {
   if (tracks.length === 0) return;
   const status = useStatusStore();
@@ -811,6 +821,7 @@ export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => 
   status.playIndex = 0;
   status.shuffleMode = "off";
   status.heartMode = true;
+  status.heartModeQueueKey = heartModeQueueSignature(tracks);
   // 心动 / FM 互斥
   status.fmMode = false;
   syncPlayMode();
@@ -819,7 +830,9 @@ export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => 
 
 /** 退出心动模式，保留当前队列继续播放 */
 export const exitHeartMode = (): void => {
-  useStatusStore().heartMode = false;
+  const status = useStatusStore();
+  status.heartMode = false;
+  status.heartModeQueueKey = null;
 };
 
 /**
@@ -834,6 +847,7 @@ export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boole
   status.fmMode = true;
   // 心动 / FM 互斥
   status.heartMode = false;
+  status.heartModeQueueKey = null;
   await loadTrack(track);
   return true;
 };
@@ -1298,7 +1312,7 @@ const retryRestoreWhenApiReady = (index: number, position: number): void => {
     if (!useMediaStore().track) return;
     try {
       await mediaSessionManager.syncAndroidPlaybackContext();
-      await bridge.android.playIndex(index, position);
+      await bridge.android.playIndex({ index, positionMs: position });
     } catch (error) {
       console.warn("[player] 内嵌服务就绪后重试恢复播放失败", error);
     }
@@ -1315,6 +1329,12 @@ export const restoreLastTrack = async (): Promise<void> => {
     status.state = "idle";
     return;
   }
+  // 心动模式标记与队列是两份独立持久化数据：冷启动后若已不一致，标记必须作废，
+  // 否则入口会一直提示「已处于心动模式」却无法进入
+  if (status.heartMode && status.heartModeQueueKey !== heartModeQueueSignature(queue.queue.value)) {
+    status.heartMode = false;
+    status.heartModeQueueKey = null;
+  }
   const lastPosition = status.position;
   media.setTrack(lastTrack);
   media.setPlaybackContext(status.currentPlaybackContext);
@@ -1323,13 +1343,22 @@ export const restoreLastTrack = async (): Promise<void> => {
   // 进度恢复与桌面一致受 rememberLastTrack 门控
   if (isAndroidNative) {
     await mediaSessionManager.syncAndroidPlaybackContext();
+    const resumePosition = settings.system.player.rememberLastTrack ? lastPosition : 0;
     if (settings.system.player.autoPlay) {
-      const resumePosition = settings.system.player.rememberLastTrack ? lastPosition : 0;
       const resumeIndex = status.fmMode ? 0 : status.playIndex;
-      await bridge.android.playIndex(resumeIndex, resumePosition);
+      await bridge.android.playIndex({ index: resumeIndex, positionMs: resumePosition });
       retryRestoreWhenApiReady(resumeIndex, resumePosition);
     } else {
-      status.state = "idle";
+      // 不自动播放也要先把当前曲装进原生播放器：
+      // 否则冷启动后原生侧 currentMediaItem 为空，用户点播放键时 play() 只作用于空播放器，
+      // 表现为「进去后播不了当前歌，必须切一下歌才正常」。这里以暂停态预载并定位进度，
+      // 之后点播放即可直接出声。
+      await bridge.android.playIndex({
+        index: status.fmMode ? 0 : status.playIndex,
+        positionMs: resumePosition,
+        preloadOnly: true,
+      });
+      status.state = "paused";
     }
     return;
   }

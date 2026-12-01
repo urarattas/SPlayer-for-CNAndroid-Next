@@ -250,6 +250,9 @@ class PlaybackUrlResolver(
   @Volatile
   private var songCacheEnabled = false
 
+  /** 已下发过的试听直链（URL → true）；用于判定当前播放源是否为试听片段 */
+  private val trialUrls = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
   /** 各插件源（wy/tx/kg）的可用插件 ID 有序列表，由 JS 端推送。 */
   @Volatile
   private var pluginSources: Map<String, List<String>> = emptyMap()
@@ -451,14 +454,28 @@ class PlaybackUrlResolver(
     }
     if (track.source == "netease" && track.songId > 0) {
       val outcome = resolveSyncInternal(track.songId)
-      if (outcome.resolvedUrl != null) return outcome.resolvedUrl
+      if (outcome.resolvedUrl != null) {
+        trialUrls.remove(outcome.resolvedUrl)
+        return outcome.resolvedUrl
+      }
       resolveByPlugin(track, pluginSource)?.let { return it }
-      if (outcome.trialUrl != null && playSongDemo) return outcome.trialUrl
+      if (outcome.trialUrl != null && playSongDemo) {
+        // 试听直链单独记账：播放层据此跳过「重试同一段」的死循环
+        trialUrls[outcome.trialUrl] = true
+        return outcome.trialUrl
+      }
       return null
     }
     resolveByPlugin(track, pluginSource)?.let { return it }
     return null
   }
+
+  /**
+   * 判断某个直链是否为试听片段
+   * @param url - 正在播放的直链
+   * @returns 是否为试听直链
+   */
+  fun isTrialSource(url: String?): Boolean = !url.isNullOrEmpty() && trialUrls.containsKey(url)
 
   /** 歌曲缓存 key（对齐 JS cacheKeyForTrack）；无法生成返回 null。 */
   fun songCacheKeyFor(track: PlaybackQueue.Track): String? =

@@ -66,6 +66,13 @@ export const useStatusStore = defineStore(
     const shuffleMode = ref<ShuffleMode>("off");
     /** 心动模式 */
     const heartMode = ref(false);
+  /**
+   * 进入心动模式时的队列签名（长度 + 首尾曲目 id）
+   *
+   * heartMode 与队列是两份独立持久化数据，冷启动或外部换队列后可能漂移：
+   * 标记还在、队列却已是别的歌单。用它做一致性校验。
+   */
+  const heartModeQueueKey = ref<string | null>(null);
     /** 私人 FM 模式 */
     const fmMode = ref(false);
     /** 私人 FM 选项偏好 */
@@ -179,6 +186,7 @@ export const useStatusStore = defineStore(
       repeatMode,
       shuffleMode,
       heartMode,
+    heartModeQueueKey,
       fmMode,
       fmOptions,
       speed,
@@ -208,6 +216,7 @@ export const useStatusStore = defineStore(
         "repeatMode",
         "shuffleMode",
         "heartMode",
+        "heartModeQueueKey",
         "fmOptions",
         "volume",
         "position",

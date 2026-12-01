@@ -2,6 +2,8 @@ import type { Track } from "@shared/types/player";
 import { useUserStore } from "@/stores/user";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
+import * as queueStore from "@/stores/queue";
+import { heartModeQueueSignature } from "@/utils/heartMode";
 import { fetchHeartModeList } from "@/apis/recommend/netease";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
@@ -23,9 +25,14 @@ export const useHeartMode = () => {
    * @param seed - 指定种子歌曲；缺省时取当前播放的 NCM 歌曲，再退而取随机红心歌曲 id
    */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
-    if (status.heartMode) {
+    // 标记与队列可能漂移：只有队列仍是心动模式生成的那一份才算「已在心动模式」
+    if (status.heartMode && status.heartModeQueueKey === heartModeQueueSignature(queueStore.queue.value)) {
       toast.info(t("player.heartMode.already"));
       return;
+    }
+    if (status.heartMode) {
+      status.heartMode = false;
+      status.heartModeQueueKey = null;
     }
     if (!user.isLoggedIn) {
       toast.warning(t("player.heartMode.needLogin"));
