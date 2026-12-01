@@ -331,14 +331,14 @@ watch(
       <div
         :class="[
           useMobileLayout
-            ? 'w-full min-w-0 overflow-x-auto [&::-webkit-scrollbar]:hidden -mx-4 px-4'
+            ? 'w-full min-w-0'
             : 'w-[30rem]',
         ]"
       >
         <STabs
           :model-value="activeTab"
           :tabs="tabs"
-          :type="useMobileLayout ? 'bar' : 'segment'"
+          type="segment"
           round
           @update:model-value="onTabSwitch"
         />

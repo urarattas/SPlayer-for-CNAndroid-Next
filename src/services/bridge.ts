@@ -36,6 +36,8 @@ import {
   type AndroidAppIconVariant,
 } from "@/plugins/androidAppIcon";
 import { AndroidKeepAlive, type KeepAliveStatus } from "@/plugins/androidKeepAlive";
+import { SPlayerUpdate } from "@/plugins/androidUpdate";
+import { compareAppVersion } from "@/utils/version";
 import { AndroidSongCache } from "@/plugins/androidSongCache";
 import { AndroidLanShare, type LanDevice } from "@/plugins/androidLanShare";
 import type {
@@ -1099,24 +1101,6 @@ const androidWarn = (namespace: string, method: string): void => {
   console.debug(`[bridge:android] ${key} is not available on Android`);
 };
 
-/**
- * 合成 Android 端的更新状态快照
- *
- * Android 通过 GitHub Release 侧载升级，没有应用内更新通道；UI 仍会消费 UpdateState，
- * 因此这里返回一个终态快照，避免「检查更新」永久停留在 checking。
- * @param phase - 期望的终态
- * @returns 更新状态快照
- */
-const androidUpdateState = (phase: "idle" | "upToDate"): UpdateState =>
-  ({
-    revision: 0,
-    channel: "stable",
-    phase,
-    mode: "external",
-    meta: null,
-    percent: 0,
-    error: null,
-  }) as unknown as UpdateState;
 
 /** Android 端曲库统计概览：本地曲库 ∪ 播放历史（在线曲目也计入，嵌入式 API 无曲库统计路由） */
 const androidLibraryStats = async (): Promise<LibraryStats> => {
@@ -1166,9 +1150,6 @@ const unsupportedPluginMethod = <T>(method: string, result: T): Promise<T> => {
   androidWarn("plugins", method);
   return Promise.resolve(result);
 };
-
-/** Android 分支的更新事件订阅者（check 时合成 notAvailable 用） */
-let androidUpdateListener: ((event: UpdateEvent) => void) | null = null;
 
 const unsupportedStreamingMethod = (method: string): Promise<never> => {
   androidWarn("streaming", method);
@@ -1781,6 +1762,190 @@ const importConfigFromFileAndroid = async (): Promise<
   });
 };
 
+
+// ─── Android 应用自更新 ───────────────────────────────────────────────────────
+
+/** 发布仓库与固定标签：与 .github/workflows/build-android.yml 保持一致 */
+const ANDROID_UPDATE_REPO = "urarattas/SPlayer-for-CNAndroid-Next";
+const ANDROID_UPDATE_TAG = "nightly";
+const ANDROID_UPDATE_RELEASES_URL = `https://github.com/${ANDROID_UPDATE_REPO}/releases/tag/${ANDROID_UPDATE_TAG}`;
+
+/** GitHub Release API 返回结构（只声明用到的字段） */
+interface AndroidReleaseAsset {
+  name: string;
+  size: number;
+  browser_download_url: string;
+}
+interface AndroidReleaseInfo {
+  tag_name: string;
+  html_url: string;
+  published_at: string | null;
+  body: string | null;
+  assets: AndroidReleaseAsset[];
+}
+
+let androidUpdateRevision = 0;
+let androidUpdateListener: ((event: UpdateEvent) => void) | null = null;
+let androidUpdateAsset: AndroidReleaseAsset | null = null;
+let androidUpdateFileName = "";
+let androidUpdateProgressBound = false;
+let androidUpdateSnapshot: UpdateState = {
+  revision: 0,
+  channel: "nightly",
+  phase: "idle",
+  mode: "inApp",
+  meta: null,
+  percent: 0,
+  error: null,
+};
+
+/** 统一把异常转成可读字符串 */
+const formatUpdateError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * 发布新的更新状态快照
+ * @param patch - 需要覆盖的字段
+ * @param notification - 是否附带一次性提示
+ * @param manual - 是否由用户手动触发
+ * @returns 最新快照
+ */
+const publishAndroidUpdate = (
+  patch: Partial<UpdateState>,
+  notification?: UpdateEvent["notification"],
+  manual?: boolean,
+): UpdateState => {
+  androidUpdateSnapshot = { ...androidUpdateSnapshot, ...patch, revision: ++androidUpdateRevision };
+  if (notification) androidUpdateListener?.({ state: androidUpdateSnapshot, notification, manual });
+  return androidUpdateSnapshot;
+};
+
+/** 从安装包文件名解析版本号（SPlayer-CN-Android-<version>-<abi>.apk） */
+const extractVersionFromAssetName = (name: string): string | null => {
+  const match = /^SPlayer-CN-Android-(.+)-(?:arm64-v8a|armeabi-v7a|x86|x86_64)\.apk$/.exec(name);
+  return match ? match[1] : null;
+};
+
+/** 按设备首选 ABI 挑选安装包，缺失时回落到 arm64 */
+const pickAndroidReleaseAsset = (
+  assets: AndroidReleaseAsset[],
+  abi: string,
+): AndroidReleaseAsset | null => {
+  const candidates = assets.filter((asset) => asset.name.endsWith(".apk"));
+  const preferred = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"].includes(abi) ? abi : "arm64-v8a";
+  return (
+    candidates.find((asset) => asset.name.endsWith(`-${preferred}.apk`)) ??
+    candidates.find((asset) => asset.name.endsWith("-arm64-v8a.apk")) ??
+    candidates[0] ??
+    null
+  );
+};
+
+/** 拉取 Nightly Release 元数据 */
+const fetchAndroidNightlyRelease = async (): Promise<AndroidReleaseInfo> => {
+  const response = await fetch(
+    `https://api.github.com/repos/${ANDROID_UPDATE_REPO}/releases/tags/${ANDROID_UPDATE_TAG}`,
+    { headers: { Accept: "application/vnd.github+json" } },
+  );
+  if (!response.ok) throw new Error(`GitHub Release 请求失败：HTTP ${response.status}`);
+  return (await response.json()) as AndroidReleaseInfo;
+};
+
+/** 绑定一次下载进度监听（插件事件只注册一次） */
+const bindAndroidUpdateProgress = (): void => {
+  if (androidUpdateProgressBound) return;
+  androidUpdateProgressBound = true;
+  void SPlayerUpdate.addListener("downloadProgress", ({ percent }) => {
+    if (androidUpdateSnapshot.phase !== "downloading") return;
+    publishAndroidUpdate({ percent: Math.max(0, Math.min(100, percent)) });
+  });
+};
+
+/**
+ * 检查 Nightly Release 是否有比当前安装包更新的版本
+ * @param manual - 是否由用户手动触发
+ * @returns 最新状态快照
+ */
+const checkAndroidUpdate = async (manual: boolean): Promise<UpdateState> => {
+  publishAndroidUpdate({ phase: "checking", error: null });
+  try {
+    const build = await SPlayerUpdate.getBuildInfo();
+    const release = await fetchAndroidNightlyRelease();
+    const asset = pickAndroidReleaseAsset(release.assets, build.abi);
+    const remoteVersion = asset ? extractVersionFromAssetName(asset.name) : null;
+    if (!asset || !remoteVersion) {
+      return publishAndroidUpdate({ phase: "upToDate", meta: null }, "upToDate", manual);
+    }
+    if (compareAppVersion(remoteVersion, build.versionName) <= 0) {
+      return publishAndroidUpdate({ phase: "upToDate", meta: null }, "upToDate", manual);
+    }
+    androidUpdateAsset = asset;
+    androidUpdateFileName = asset.name;
+    return publishAndroidUpdate(
+      {
+        phase: "available",
+        percent: 0,
+        meta: {
+          version: remoteVersion,
+          releaseNotes: release.body ?? "",
+          releaseDate: release.published_at ?? "",
+          size: asset.size,
+          releaseUrl: release.html_url,
+        },
+      },
+      "available",
+      manual,
+    );
+  } catch (error) {
+    return publishAndroidUpdate(
+      { phase: "error", error: { source: "check", message: formatUpdateError(error) } },
+      "error",
+      manual,
+    );
+  }
+};
+
+/** 下载已发现的安装包 */
+const downloadAndroidUpdate = async (): Promise<UpdateState> => {
+  if (!androidUpdateAsset) return androidUpdateSnapshot;
+  bindAndroidUpdateProgress();
+  publishAndroidUpdate({ phase: "downloading", percent: 0, error: null });
+  try {
+    await SPlayerUpdate.downloadApk({
+      url: androidUpdateAsset.browser_download_url,
+      fileName: androidUpdateFileName,
+    });
+    return publishAndroidUpdate({ phase: "downloaded", percent: 100 }, "downloaded");
+  } catch (error) {
+    return publishAndroidUpdate(
+      { phase: "error", percent: 0, error: { source: "download", message: formatUpdateError(error) } },
+      "error",
+    );
+  }
+};
+
+/** 拉起系统安装器；缺少「安装未知应用」授权时先引导授权 */
+const installAndroidUpdate = async (): Promise<UpdateState> => {
+  if (!androidUpdateFileName) return androidUpdateSnapshot;
+  publishAndroidUpdate({ phase: "installing", error: null });
+  try {
+    const { allowed } = await SPlayerUpdate.canInstallPackages();
+    if (!allowed) {
+      await SPlayerUpdate.openInstallPermissionSettings();
+      return publishAndroidUpdate({
+        phase: "error",
+        error: { source: "install", message: "INSTALL_PERMISSION_REQUIRED" },
+      });
+    }
+    await SPlayerUpdate.installApk({ fileName: androidUpdateFileName });
+    return androidUpdateSnapshot;
+  } catch (error) {
+    return publishAndroidUpdate({
+      phase: "error",
+      error: { source: "install", message: formatUpdateError(error) },
+    });
+  }
+};
 // ─── Bridge 实现 ─────────────────────────────────────────────────────────────
 
 const bridge = {
@@ -3550,27 +3715,26 @@ const bridge = {
 
   // ── update ──────────────────────────────────────────────────────────────────
   update: {
-    check: (manual: boolean) => {
-      if (!isAndroid) return electronApi().update.check(manual);
-      // Android 走 GitHub Release 侧载升级，没有应用内更新通道：直接给终态，避免 UI 停在 checking
-      const state = androidUpdateState("upToDate");
-      androidUpdateListener?.({ state, notification: "upToDate", manual });
-      return Promise.resolve(state);
+    getState: (): Promise<UpdateState> =>
+      isAndroidNative ? Promise.resolve(androidUpdateSnapshot) : electronApi().update.getState(),
+    check: (manual: boolean): Promise<UpdateState> =>
+      isAndroidNative ? checkAndroidUpdate(manual) : electronApi().update.check(manual),
+    download: (): Promise<UpdateState> =>
+      isAndroidNative ? downloadAndroidUpdate() : electronApi().update.download(),
+    install: (): Promise<UpdateState> =>
+      isAndroidNative ? installAndroidUpdate() : electronApi().update.install(),
+    openDownloadPage: (): Promise<void> => {
+      if (!isAndroid) return electronApi().update.openDownloadPage();
+      window.open(ANDROID_UPDATE_RELEASES_URL, "_blank");
+      return Promise.resolve();
     },
-    download: () => (isAndroid ? Promise.resolve(androidUpdateState("idle")) : electronApi().update.download()),
-    install: () => (isAndroid ? Promise.resolve(androidUpdateState("idle")) : electronApi().update.install()),
-    openDownloadPage: () =>
-      isAndroid
-        ? (window.open("https://github.com/imsyy/SPlayer/releases", "_blank"), Promise.resolve())
-        : electronApi().update.openDownloadPage(),
-    onEvent: (callback: (event: UpdateEvent) => void) => {
+    onEvent: (callback: (event: UpdateEvent) => void): (() => void) => {
       if (!isAndroid) return electronApi().update.onEvent(callback);
       androidUpdateListener = callback;
       return () => {
         if (androidUpdateListener === callback) androidUpdateListener = null;
       };
     },
-    getState: () => Promise.resolve(androidUpdateState("idle")),
   } satisfies UpdateApi,
 
   // ── playlist（本地歌单，Android 无 SQLite 歌单后端，降级为空实现）──────────

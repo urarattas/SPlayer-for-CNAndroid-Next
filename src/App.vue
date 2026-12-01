@@ -4,6 +4,8 @@ import { useAndroidBack } from "@/composables/useAndroidBack";
 import { useImmersive } from "@/composables/useImmersive";
 import { useResponsiveLayout, deviceModeOverride } from "@/composables/useResponsiveLayout";
 import { useSettingsStore } from "@/stores/settings";
+import bridge from "@/services/bridge";
+import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import { initLanSyncHost } from "@/composables/useLanSyncHost";
 import { usePageZoom } from "@/composables/usePageZoom";
 
@@ -21,6 +23,13 @@ watch(
   },
   { immediate: true },
 );
+
+// 设置深链：原生侧要求打开某个设置分类时，直接跳到设置页并定位
+const { show: showSettings } = useSettingsDialog();
+const unsubscribeOpenSettings = bridge.system.onOpenSettings(({ category, highlight }) => {
+  showSettings(category, highlight);
+});
+onBeforeUnmount(() => unsubscribeOpenSettings());
 
 // 启动局域网分享主机服务（如果已开启）
 initLanSyncHost();

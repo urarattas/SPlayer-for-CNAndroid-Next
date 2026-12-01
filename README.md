@@ -62,6 +62,17 @@
 - 产物命名：`SPlayer-CN-Android-<version>-<abi>.apk`（`arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64`）。
 - 签名：仓库配置 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secrets 时使用正式签名，否则回退 debug 签名（可直接安装）。
 
+## 版本号与发布
+
+版本号 = **上游基准版本** + **UTC 构建时间（YYMMDDHH）**，例如 `1.2.1.26120103`：
+
+- 基准版本跟随 [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 上游（`package.json` 的 `version`）；
+- 后缀由 `scripts/gen-build-version.mjs` 在每次构建时生成，精确到小时，保证 Nightly 单调递增；
+- Android `versionCode` 直接取后缀（8 位、单调、远低于 2.1e9 上限），版本比较时先比基准版本再比后缀（`src/utils/version.ts`）。
+
+发布标签固定为 **`nightly`**（滚动更新，`releases/tag/nightly`），每天 UTC 18:00 定时构建，push 也会触发。
+应用内「设置 → 关于 → 检查更新」会比对 `nightly` 发布里的安装包版本，走应用内下载 + 系统安装器安装（需一次性允许「安装未知应用」）。
+
 ## 本地构建
 
 ```bash

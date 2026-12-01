@@ -93,6 +93,11 @@ const router = createRouter({
           component: () => import("@/pages/Stats.vue"),
         },
         {
+          path: "settings",
+          name: "settings",
+          component: () => import("@/pages/Settings.vue"),
+        },
+        {
           path: "search",
           name: "search",
           component: () => import("@/pages/Search.vue"),

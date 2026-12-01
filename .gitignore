@@ -107,3 +107,7 @@ android/app/build/
 android/app/release.keystore
 android/key.properties
 dist-android/
+
+# 构建时生成的版本号（scripts/gen-build-version.mjs）
+version.generated.json
+android/version.properties

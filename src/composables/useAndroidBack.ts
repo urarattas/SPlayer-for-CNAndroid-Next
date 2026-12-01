@@ -158,7 +158,7 @@ export const useAndroidBack = () => {
 
     // 1) 关闭设置弹窗
     if (settingsDialog.open.value) {
-      settingsDialog.open.value = false;
+      settingsDialog.hide();
       return;
     }
 

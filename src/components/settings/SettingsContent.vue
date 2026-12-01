@@ -82,6 +82,15 @@ onMounted(() => {
     onSearchSelect(initialCategory.value, initialHighlight.value, initialParentKeys.value);
   }
 });
+
+// 页内再次定位：设置页已打开时 show() 只更新定位目标，这里响应变化
+watch([initialCategory, initialHighlight], () => {
+  if (initialHighlight.value) {
+    onSearchSelect(initialCategory.value, initialHighlight.value, initialParentKeys.value);
+  } else {
+    onCategorySelect(initialCategory.value);
+  }
+});
 </script>
 
 <template>

@@ -3,6 +3,16 @@ apply plugin: 'kotlin-android'
 apply plugin: 'io.gitlab.arturbosch.detekt'
 apply plugin: 'org.jlleitschuh.gradle.ktlint'
 
+def buildVersionProperties = new Properties()
+def buildVersionFile = rootProject.file('version.properties')
+def buildVersionName = "1.2.1"
+def buildVersionCode = 121
+if (buildVersionFile.exists()) {
+    buildVersionProperties.load(new FileInputStream(buildVersionFile))
+    buildVersionName = buildVersionProperties.getProperty('versionName', buildVersionName)
+    buildVersionCode = Integer.parseInt(buildVersionProperties.getProperty('versionCode', String.valueOf(buildVersionCode)))
+}
+
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
@@ -26,8 +36,8 @@ android {
         applicationId "top.imsyy.splayer_next"
         minSdk = 29
         targetSdk = 36
-        versionCode 121
-        versionName "1.2.1"
+        versionCode buildVersionCode
+        versionName buildVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

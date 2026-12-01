@@ -40,13 +40,14 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "dev": "vite --config vite.config.android.ts",
-    "build:web": "vite build --config vite.config.android.ts",
+    "build:web": "node scripts/gen-build-version.mjs && vite build --config vite.config.android.ts",
     "cap:sync": "cap sync android",
     "build:android:node": "tsx scripts/build-android-node.ts",
     "prepare:android:embedded": "tsx scripts/prepare-android-embedded.ts",
     "build:android": "pnpm build:web && cap sync android && pnpm build:android:node && pnpm prepare:android:embedded",
     "android:check": "cd android && gradlew ktlintCheck compileKotlin detekt",
-    "android:format": "cd android && gradlew ktlintFormat"
+    "android:format": "cd android && gradlew ktlintFormat",
+    "version:gen": "node scripts/gen-build-version.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

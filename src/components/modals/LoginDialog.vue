@@ -85,7 +85,13 @@ const onPhoneDialogOpen = (open: boolean): void => {
 </script>
 
 <template>
-  <SDialog :open="open" :closable="false" width="380px" @update:open="emit('update:open', $event)">
+  <SDialog
+    :open="open"
+    :closable="false"
+    width="380px"
+    max-width="calc(100vw - 32px)"
+    @update:open="emit('update:open', $event)"
+  >
     <div class="flex flex-col items-center gap-4 py-3">
       <div class="flex flex-col items-center gap-2">
         <SLogo :size="48" />
@@ -98,17 +104,16 @@ const onPhoneDialogOpen = (open: boolean): void => {
         :adapter="adapter"
         @success="handleQrSuccess"
       />
-      <div class="flex items-center gap-2 pt-1">
+      <!-- 窄屏不再横向排布三个按钮，避免出现左右滑动 -->
+      <div class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-1">
         <SButton variant="ghost" size="small" :disabled="loading" @click="openPhoneLogin">
           <template #icon><IconLucideSmartphone /></template>
           {{ t("login.phoneLogin") }}
         </SButton>
-        <div class="h-3 w-px bg-outline-variant/40" />
         <SButton variant="ghost" size="small" :disabled="loading" @click="startAutoFetch">
           <template #icon><IconLucideScanLine /></template>
           {{ t("login.autoFetch") }}
         </SButton>
-        <div class="h-3 w-px bg-outline-variant/40" />
         <SButton variant="ghost" size="small" :disabled="loading" @click="openManualCookie">
           <template #icon><IconLucideKeyRound /></template>
           {{ t("login.manualCookie") }}

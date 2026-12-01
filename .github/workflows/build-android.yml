@@ -1,6 +1,7 @@
 name: Build APK & Release
 
-# 中国安卓魔改系统特化版：构建分架构 APK，并发布到固定标签 latest 的 Release
+# 中国安卓魔改系统特化版：构建分架构 APK，并发布到固定标签 nightly 的 Release
+# 版本号格式：<上游基准>.<UTC 构建时间 YYMMDDHH>，例如 1.2.1.26120110；versionCode 取同一串数字
 on:
   push:
     branches: [main, master, Android, dev]
@@ -11,6 +12,9 @@ on:
   pull_request:
     branches: [main, master, Android, dev]
   workflow_dispatch:
+  schedule:
+    # 每天 UTC 18:00 生成一个 Nightly 构建
+    - cron: "0 18 * * *"
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -100,7 +104,8 @@ jobs:
         id: collect
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
+          VERSION="$(sed -n 's/^versionName=//p' android/version.properties 2>/dev/null || true)"
+          if [ -z "$VERSION" ]; then VERSION="$(node -p "require('./package.json').version")"; fi
           mkdir -p dist
           shopt -s nullglob
           for f in android/app/build/outputs/apk/release/*.apk; do
@@ -132,15 +137,15 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: SPlayer CN Android (latest)
+          tag_name: nightly
+          name: SPlayer CN Android Nightly
           make_latest: true
           prerelease: false
           generate_release_notes: false
           body: |
-            ## SPlayer CN Android Next
+            ## SPlayer CN Android Next · Nightly
 
-            - 版本：`${{ steps.collect.outputs.version }}`
+            - 版本：`${{ steps.collect.outputs.version }}`（版本号 = 上游基准 + UTC 构建时间 YYMMDDHH，每次构建单调递增）
             - 构建来源：`${{ github.sha }}`（${{ github.ref_name }}）
             - 架构：arm64-v8a / armeabi-v7a / x86 / x86_64 分架构安装包（按设备选择）
             - 特性：中国 ROM 后台保活（默认零通知）、官方插件系统、手机端 UI 适配

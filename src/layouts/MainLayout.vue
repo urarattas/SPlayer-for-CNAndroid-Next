@@ -99,7 +99,6 @@ watch(
 
 const { appearance } = settings;
 const { usePcLayout, useMobileLayout, isPadLayout, isPhoneLayout } = useResponsiveLayout();
-const { open: settingsOpen } = useSettingsDialog();
 
 /** 悬浮底栏显隐：仅移动端竖屏布局、且无全屏歌曲 / 设置弹窗 / 队列浮层时显示 */
 const showFloatingNav = computed(
@@ -142,6 +141,8 @@ const cachedViews = [
   "Stats",
   "StreamingIndex",
 ];
+
+const { open: settingsOpen } = useSettingsDialog();
 
 const mainContainerRef = shallowRef<HTMLElement | null>(null);
 const mainScrollMap = new Map<string, number>();
@@ -355,8 +356,6 @@ watch(isPlayerExpanded, (expanded) => {
   <FullPlayer v-if="fullPlayerLoaded" @vue:mounted="fullPlayerReady = true" />
   <!-- 移动端独立播放队列浮层 -->
   <MobileQueueOverlay v-if="useMobileLayout" />
-  <!-- 全局设置 -->
-  <SettingsDialog />
   <!-- 更新弹窗 -->
   <UpdateDialog />
   <!-- 评论弹窗 -->

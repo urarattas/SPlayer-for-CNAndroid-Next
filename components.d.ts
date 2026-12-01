@@ -276,7 +276,6 @@ declare module 'vue' {
     SelectValue: typeof import('reka-ui')['SelectValue']
     SelectViewport: typeof import('reka-ui')['SelectViewport']
     SettingsContent: typeof import('./src/components/settings/SettingsContent.vue')['default']
-    SettingsDialog: typeof import('./src/components/settings/SettingsDialog.vue')['default']
     SettingsItem: typeof import('./src/components/settings/SettingsItem.vue')['default']
     SettingsMenu: typeof import('./src/components/settings/SettingsMenu.vue')['default']
     SettingsSearch: typeof import('./src/components/settings/SettingsSearch.vue')['default']

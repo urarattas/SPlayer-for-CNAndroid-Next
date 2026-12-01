@@ -11,9 +11,21 @@ import IconsResolver from "unplugin-icons/resolver";
 import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import RekaResolver from "reka-ui/resolver";
 import Components from "unplugin-vue-components/vite";
+import { existsSync, readFileSync } from "fs";
 import pkg from "./package.json" with { type: "json" };
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
+
+/** 构建版本号由 scripts/gen-build-version.mjs 生成；缺失时回落到 package.json */
+const generatedVersion = (() => {
+  const file = resolve(rootDir, "version.generated.json");
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as { versionName: string };
+  } catch {
+    return null;
+  }
+})();
 const embeddedApiProcessKey = "__SPLAYER_EMBEDDED_API_DEV_PROCESS__";
 
 const getPnpmExecCommand = () => {
@@ -108,7 +120,7 @@ export default defineConfig({
   base: "./",
   publicDir: resolve(rootDir, "public"),
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_VERSION__: JSON.stringify(generatedVersion?.versionName ?? pkg.version),
     __APP_REPO_URL__: JSON.stringify(pkg.repository.url),
     __APP_REPO_NAME__: JSON.stringify(pkg.productName),
     __APP_AUTHOR__: JSON.stringify(pkg.author.name),

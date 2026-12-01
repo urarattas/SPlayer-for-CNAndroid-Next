@@ -3,4 +3,6 @@
     <!-- 收敛文件共享路径，遵循最小权限原则，避免目录遍历风险 (SEC-08) -->
     <external-path name="my_images" path="images/" />
     <cache-path name="my_cache_images" path="cache_images/" />
+    <!-- 应用内更新下载的安装包 -->
+    <files-path name="updates" path="updates/" />
 </paths>
