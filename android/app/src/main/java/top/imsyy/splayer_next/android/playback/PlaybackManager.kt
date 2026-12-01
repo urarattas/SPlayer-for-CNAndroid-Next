@@ -171,6 +171,9 @@ class PlaybackManager private constructor(
   @Volatile
   private var playSongDemo = false
 
+  /** 是否优先使用音源插件解析（对齐 JS settings.player.preferPluginSource） */
+  private var preferPluginSource = false
+
   @Volatile
   private var pendingPromotionRunnable: Runnable? = null
   private val urlResolver = PlaybackUrlResolver(appContext)
@@ -951,6 +954,7 @@ class PlaybackManager private constructor(
     playSongDemoState: Boolean,
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
+    preferPluginSourceState: Boolean,
   ) = onPlaybackThread {
     syncApiContextInternal(
       baseUrl,
@@ -961,6 +965,7 @@ class PlaybackManager private constructor(
       playSongDemoState,
       songCacheEnabledState,
       pluginSourcesState,
+      preferPluginSourceState,
     )
   }
 
@@ -974,12 +979,14 @@ class PlaybackManager private constructor(
     playSongDemoState: Boolean,
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
+    preferPluginSourceState: Boolean,
   ) {
     apiBaseUrl = baseUrl?.trim() ?: ""
     cookie = cookieValue?.trim() ?: ""
     disableAiAudio = disableAiAudioState
     playSongDemo = playSongDemoState
     songCacheEnabled = songCacheEnabledState
+    preferPluginSource = preferPluginSourceState
     if (!level.isNullOrEmpty()) {
       songLevel = level
     }
@@ -992,6 +999,7 @@ class PlaybackManager private constructor(
       playSongDemo,
       songCacheEnabledState,
       pluginSourcesState,
+      preferPluginSourceState,
     )
     prefetchUpcomingUrls()
   }

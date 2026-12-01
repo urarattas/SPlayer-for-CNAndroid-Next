@@ -254,6 +254,7 @@ class MediaSessionManager {
         songLevel: rawLevel,
         playSongDemo: settings.player.allowTrialPlay === true,
         songCacheEnabled: settings.system.cache?.songCache?.enabled === true,
+        preferPluginSource: settings.player.preferPluginSource === true,
         pluginSources: buildPluginSourceCandidates(),
         force,
       });

@@ -242,6 +242,10 @@ class PlaybackUrlResolver(
   @Volatile
   private var playSongDemo = false
 
+  /** 是否优先使用音源插件解析（对齐 JS settings.player.preferPluginSource）。 */
+  @Volatile
+  private var preferPluginSource = false
+
   /** 歌曲缓存回退总开关（对齐 JS settings.system.cache.songCache.enabled）。 */
   @Volatile
   private var songCacheEnabled = false
@@ -260,6 +264,7 @@ class PlaybackUrlResolver(
     playSongDemoState: Boolean,
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
+    preferPluginSourceState: Boolean,
   ) {
     val newBaseUrl = baseUrl?.trim() ?: ""
     val newCookie = cookieValue?.trim() ?: ""
@@ -279,7 +284,8 @@ class PlaybackUrlResolver(
         disableAiAudioState != this.disableAiAudio ||
         playSongDemoState != this.playSongDemo ||
         songCacheEnabledState != this.songCacheEnabled ||
-        pluginSourcesState != this.pluginSources
+        pluginSourcesState != this.pluginSources ||
+        preferPluginSourceState != this.preferPluginSource
 
     this.apiBaseUrl = newBaseUrl
     this.cookie = newCookie
@@ -289,6 +295,7 @@ class PlaybackUrlResolver(
     this.playSongDemo = playSongDemoState
     this.songCacheEnabled = songCacheEnabledState
     this.pluginSources = pluginSourcesState
+    this.preferPluginSource = preferPluginSourceState
 
     if (contextChanged) {
       synchronized(cacheLock) {
@@ -438,6 +445,10 @@ class PlaybackUrlResolver(
     if (track.source == "local") return track.path
     lookupSongCache(track)?.let { return it }
     val pluginSource = PLUGIN_SOURCES[track.source]
+    // 与 JS 端 resolveOnlineUrl 保持一致：开启后插件优先，未命中再走官方接口
+    if (preferPluginSource) {
+      resolveByPlugin(track, pluginSource)?.let { return it }
+    }
     if (track.source == "netease" && track.songId > 0) {
       val outcome = resolveSyncInternal(track.songId)
       if (outcome.resolvedUrl != null) return outcome.resolvedUrl

@@ -174,6 +174,7 @@ export const useSettingsStore = defineStore(
       spectrumAlgorithm: "pc",
       songLevel: "hq",
       allowTrialPlay: false,
+      preferPluginSource: false,
       timeFormat: "current-total",
       showProgressTooltip: true,
       showProgressLyric: false,

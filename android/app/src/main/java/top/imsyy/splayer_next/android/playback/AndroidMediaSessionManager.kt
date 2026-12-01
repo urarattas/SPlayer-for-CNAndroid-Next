@@ -57,8 +57,10 @@ class AndroidMediaSessionManager(
     val disableAiAudio = payload.optBoolean("disableAiAudio", false)
     val playSongDemo = payload.optBoolean("playSongDemo", false)
     val songCacheEnabled = payload.optBoolean("songCacheEnabled", false)
+    val preferPluginSource = payload.optBoolean("preferPluginSource", false)
     val pluginSources = readPluginSources(payload)
-    val key = "$apiBaseUrl|$cookie|$songLevel|$rawLevel|$disableAiAudio|$playSongDemo|$songCacheEnabled|$pluginSources"
+    val key =
+      "$apiBaseUrl|$cookie|$songLevel|$rawLevel|$disableAiAudio|$playSongDemo|$songCacheEnabled|$preferPluginSource|$pluginSources"
     if (!payload.optBoolean("force", false) && key == lastApiContextKey) return
     lastApiContextKey = key
     playbackManager().syncApiContext(
@@ -70,6 +72,7 @@ class AndroidMediaSessionManager(
       playSongDemo,
       songCacheEnabled,
       pluginSources,
+      preferPluginSource,
     )
   }
 
