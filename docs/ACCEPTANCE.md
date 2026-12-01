@@ -17,6 +17,19 @@
 | JSON / YAML | 全量解析 | 0 错误 |
 | Manifest | 标签平衡 | 平衡（21 开 / 21 闭 / 36 自闭合） |
 
+## 单元测试现状（本机 vitest）
+
+`npx vitest run --config vitest.config.ts`：**35 个文件 / 161 个用例，145 通过、16 失败**。失败分类：
+
+| 类别 | 数量 | 原因 | 影响 |
+| --- | --- | --- | --- |
+| `@material/material-color-utilities` 模块解析失败 | 4 个套件 | 本机用 npm 安装，该包 ESM 入口与 pnpm 安装结果不同（CI/真机构建正常，vite 构建已通过） | 仅本机测试环境 |
+| 测试环境缺少 `window.api` | 3 个套件 | `bridge` 在模块初始化时读取 `installType/platform/osInfo`（Android 下短路，不会崩） | 需要补 mock 才能跑 |
+| `sourceRecovery.spec.ts` | 9 个用例 | 合并后播放内核与本用例期望的行为漂移 | 需按新内核重写用例 |
+| `user.spec.ts` 等 | 3 个用例 | 用例仍按上游 `song_like` + 单参 `toggleLike` 断言 | 需按合并后的实现更新 |
+
+CI 不跑单测（桌面时代的 test workflow 已删除），因此这些失败**不影响 APK 产出**，但属于后续要还的技术债。
+
 ## 仍需真机
 
 ```bash
