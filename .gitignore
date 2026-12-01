@@ -66,7 +66,6 @@ pnpm-lock.yaml.bak
 .mcp.json
 .agents/
 .windsurf/
-docs/
 # android/res/ 默认由 `cap sync android` 生成；以下例外目录入库，避免每次同步重置：
 # - xml/：备份规则、文件提供者等敏感策略配置必须随仓库分发
 # - drawable/mipmap/values：启动图标与 splash 为手工维护资产，非 sync 产物
