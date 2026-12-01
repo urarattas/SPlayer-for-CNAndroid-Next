@@ -17,6 +17,21 @@
 | JSON / YAML | 全量解析 | 0 错误 |
 | Manifest | 标签平衡 | 平衡（21 开 / 21 闭 / 36 自闭合） |
 
+## 启动链路修复（真机反馈驱动）
+
+现象：真机停在启动图（只有 logo），无法进入应用。
+
+根因：`src/bootstrap.ts` 在 `window.api` 尚未注入时就调用 `window.api.window.ready()`。Electron 端由 preload 预置，
+Android 端却是 `main.ts` 模块初始化时才 `(window).api = bridge`，而 `main.ts` 是 bootstrap 之后才动态导入的；
+于是启动层抛 `TypeError: Cannot read properties of undefined (reading 'window')`，`catch` 里又调用 `window.api.window.startupFailed`
+再抛一次，最终永久停在启动图。
+
+修复：
+
+1. `bootstrap.ts` 在 `ready()` 之前按需动态 `import("@/services/bridge")`，Android 端先注入 `window.api`；
+2. `ready()`/`startupFailed()` 全部改成可选调用，失败路径不再依赖 `window.api`；
+3. 启动失败时把错误堆栈直接渲染到启动层，避免再次出现「只有 logo 的冻结屏」。
+
 ## 单元测试现状（本机 vitest）
 
 `npx vitest run --config vitest.config.ts`：**35 个文件 / 161 个用例，145 通过、16 失败**。失败分类：
