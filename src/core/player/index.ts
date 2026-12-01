@@ -706,19 +706,22 @@ export const switchDevice = async (deviceId: string | null): Promise<void> => {
  */
 export const playFrom = async (
   items: readonly Track[],
-  startIndex = 0,
+  startIndex: number | { startIndex?: number; context?: PlaybackContext } = 0,
   context?: PlaybackContext,
 ): Promise<void> => {
   if (items.length === 0) return;
+  // 上游 1.2.1 起调用方以 { startIndex, context } 传参，这里同时兼容旧的数字形式
+  const targetIndex = typeof startIndex === "number" ? startIndex : (startIndex.startIndex ?? 0);
+  const targetContext = typeof startIndex === "number" ? context : startIndex.context;
   // 接收端不能自主切队列：交由主机决定播放内容，否则会与主机广播产生冲突
   if (isLanSyncReceiver() && !isApplyingRemoteState()) return;
   const status = useStatusStore();
   const media = useMediaStore();
   // 退出特殊模?  status.heartMode = false;
   status.fmMode = false;
-  const idx = Math.max(0, Math.min(startIndex, items.length - 1));
+  const idx = Math.max(0, Math.min(targetIndex, items.length - 1));
   const isSameTrack = media.track?.id === items[idx]?.id;
-  queue.setQueue(items, context);
+  queue.setQueue(items, targetContext);
   status.playIndex = idx;
   if (status.shuffleMode === "on") {
     queue.shuffleQueue(status.playIndex);
@@ -943,6 +946,14 @@ const syncPlayMode = (): void => {
  * 设置循环模式
  * @param mode - list（列表循环）、one（单曲循环）
  */
+/**
+ * 当前输出设备标识
+ *
+ * Android 端的输出设备完全由系统托管、没有切换能力，恒返回空标识；
+ * 桌面分支的设置项据此跳过音量恢复
+ */
+export const getActiveDeviceId = (): string | null => useSettingsStore().player.outputDevice || null;
+
 export const setRepeatMode = (mode: RepeatMode): void => {
   const status = useStatusStore();
   if (status.repeatMode === mode) return;

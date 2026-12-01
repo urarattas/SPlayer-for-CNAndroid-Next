@@ -31,8 +31,8 @@
 | 层 | 机制 | 可见性 |
 | --- | --- | --- |
 | 播放中 | Media3 `MediaSessionService` 前台服务（播放器本来就有的媒体通知） | 只有媒体通知 |
-| 空闲常驻 | `KeepAliveService`：普通后台服务 + `START_STICKY` + `stopWithTask=false` | 完全不可见 |
-| 被清理后自愈 | `:guard` 独立进程互拉 + `JobScheduler` 持久任务 + `AlarmManager`（`setAndAllowWhileIdle`） | 完全不可见 |
+| 空闲常驻 | `KeepAliveService`：普通后台服务 + `START_STICKY` + `stopWithTask=false`，被低内存回收后由系统重建 | 完全不可见 |
+| 被清理后自愈 | `:guard` 独立进程 `BIND_IMPORTANT` 绑定（抬高 oomAdj，断连即重连拉起）+ `JobScheduler` 持久任务 + `AlarmManager`；开机/包替换广播属于系统豁免路径 | 完全不可见 |
 | 可选「静默前台」 | 用户手动开启后升级为 `specialUse` 前台服务，`IMPORTANCE_MIN` 通道 + 静音 + 无角标 | 一条可被系统设置隐藏的极简通知 |
 
 配套的国产 ROM 专项能力：
@@ -41,6 +41,8 @@
 - **厂商自启动跳转**：内置小米/Redmi(HyperOS)、华为(HarmonyOS)、荣耀(MagicOS)、OPPO/realme/一加(ColorOS)、vivo/iQOO(OriginOS)、魅族(Flyme)、三星(One UI)、华硕、传音的 Activity 映射，逐个尝试后回落到应用详情页。
 - **开机自启**：监听 `BOOT_COMPLETED` / `QUICKBOOT_POWERON` / `MY_PACKAGE_REPLACED` / `USER_PRESENT`，用户开过保活就自动恢复。
 - **关闭入口唯一**：只有 App 设置页的开关（`KeepAlivePlugin.disable`）与通知栏显式动作能真正停止。系统回收、任务划掉、第三方清理器杀掉都不会停，会在 30 秒内自拉起。
+
+> 零通知模式有一个客观前提：Android 12+ 禁止后台应用随意启动前台服务，而「用户把本应用加入电池优化白名单」是官方豁免路径之一。因此设置页会把「电池优化白名单」作为必做项引导；完成授权后，定时器拉回才真正生效。若你的 ROM 极端激进，可打开「静默前台服务」，用一条可静音的通知换取系统级前台身份。
 
 **能力边界（必须知道）**：Android 平台不允许任何应用绕过「设置 → 应用 → 强行停止」。该操作会清空应用的定时器与广播接收，只有你重新打开 App 才会恢复保活。除此之外的所有路径都会被自动救回，这是无需 root / 设备管理员权限前提下能做到的上限。
 

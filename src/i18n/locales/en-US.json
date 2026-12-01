@@ -2700,9 +2700,9 @@
       },
       "silent": {
         "label": "Silent foreground service (advanced)",
-        "desc": "Off by default: no notification at all. When enabled the app becomes a system-recognized foreground app with one mute, minimal notification, and is far less likely to be killed."
+        "desc": "Off by default: no notification at all. Revival relies on the boot broadcast, system restart of the sticky service, and the :guard process binding; scheduled revival only works reliably once the app is whitelisted from battery optimization. Enabling this keeps one mute, minimal notification, and the system treats the app as foreground."
       },
-      "limit": "Note: Android does not allow apps to bypass \"Force stop\". That action clears all timers and broadcasts; keep-alive resumes only after you open the app again. Every other case (system reclaim, swipe away, third-party cleaners) is recovered automatically.",
+      "limit": "Note: Android does not allow apps to bypass \"Force stop\"; that action clears all timers and broadcasts and keep-alive resumes only after you open the app again. Everything else (system reclaim, swipe away, third-party cleaners, reboot) is recovered via the boot broadcast, battery-optimization whitelist, the guard process and the sticky service.",
       "toast": {
         "enabled": "Background keep-alive enabled",
         "disabled": "Background keep-alive disabled",

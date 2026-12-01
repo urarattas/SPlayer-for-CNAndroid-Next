@@ -2,6 +2,10 @@ import type { Platform } from "./platform";
 import type { Track } from "./player";
 import type { LyricFormat, LyricInput } from "lyric-kit";
 
+// 行 / 词 / 片段沿用 lyric-kit 的统一结构：Android 分支的歌词引擎与解析器都从这里取类型，
+// 上游 1.2.1 把这些类型收敛到 lyric-kit 后仍需在此再导出一次
+export type { LyricFormat, LyricInput, LyricLine, LyricSpan, LyricWord, LyricLanguage } from "lyric-kit";
+
 /** 默认格式优先级 */
 export const DEFAULT_LYRIC_FORMAT_ORDER: readonly LyricFormat[] = [
   "ttml",

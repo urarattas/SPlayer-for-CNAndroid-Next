@@ -1,13 +1,11 @@
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingCategory } from "@/types/settings-schema";
-import { useSettingsStore } from "@/stores/settings";
 import DeviceSelector from "@/components/settings/custom/DeviceSelector.vue";
 import { isWin } from "@/utils/config";
 import IconLucidePlay from "~icons/lucide/play";
 import { getActiveDeviceId } from "@/core/player";
 import { setDeviceVolume } from "@/services/deviceVolume";
 import { useStatusStore } from "@/stores/status";
-import AutoMixComponents from "@/components/settings/custom/AutoMixComponents.vue";
 
 /** 当前是否为流体背景 */
 const isAnimationBg = () => useSettingsStore().player.playerBgType === "animation";
@@ -149,14 +147,10 @@ const playerCategory: SettingCategory = {
           options: [
             { value: "none", labelKey: "settings.transitionMode.none" },
             { value: "crossfade", labelKey: "settings.transitionMode.crossfade" },
-            {
-              value: "automix",
-              labelKey: "settings.transitionMode.automix",
-            },
           ],
           defaultValue: "none",
           confirm: {
-            when: (next) => next === "crossfade" || next === "automix",
+            when: (next) => next === "crossfade",
             titleKey: "settings.confirm.highResourceTitle",
             contentKey: "settings.confirm.transitionHighResourceContent",
             type: "warning",
@@ -173,19 +167,6 @@ const playerCategory: SettingCategory = {
             }
           },
           children: [
-            {
-              key: "automixComponents",
-              type: "custom",
-              component: AutoMixComponents,
-              visible: () => useSettingsStore().player.transitionMode === "automix",
-            },
-            {
-              key: "automixCrossfadeFallback",
-              type: "switch",
-              binding: { store: "settings", path: "player.automixCrossfadeFallback" },
-              defaultValue: true,
-              visible: () => useSettingsStore().player.transitionMode === "automix",
-            },
             {
               key: "transitionPreference",
               type: "select",

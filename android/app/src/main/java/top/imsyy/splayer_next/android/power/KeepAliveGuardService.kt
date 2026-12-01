@@ -26,10 +26,12 @@ class KeepAliveGuardService : Service() {
       }
 
       override fun onServiceDisconnected(name: ComponentName?) {
+        bound = false
         revive()
       }
 
       override fun onBindingDied(name: ComponentName?) {
+        bound = false
         revive()
       }
 
@@ -44,7 +46,7 @@ class KeepAliveGuardService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (!KeepAlivePreferences.isEnabled(this)) {
+    if (!KeepAlivePreferences.isEnabledCrossProcess(this)) {
       stopSelf()
       return START_NOT_STICKY
     }
@@ -68,10 +70,13 @@ class KeepAliveGuardService : Service() {
   }
 
   private fun revive() {
-    if (!KeepAlivePreferences.isEnabled(this)) return
-    Log.i(TAG, "主进程保活服务断开，尝试拉起")
-    runCatching { KeepAliveService.start(this) }
-      .onFailure { Log.w(TAG, "拉取主进程失败：${it.message}") }
+    if (!KeepAlivePreferences.isEnabledCrossProcess(this)) return
+    Log.i(TAG, "主进程保活服务断开，尝试重连并拉起")
+    // 绑定不受 Android 12+ 后台启动前台服务的限制，BIND_IMPORTANT 还能抬高主进程 oomAdj；
+    // 真的绑不上时再用 startForegroundService 兜底
+    bound = false
+    bind()
+    if (!bound) runCatching { KeepAliveService.start(this) }
   }
 
   override fun onDestroy() {

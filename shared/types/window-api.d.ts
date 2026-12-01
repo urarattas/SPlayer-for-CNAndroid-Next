@@ -1,5 +1,5 @@
 import { ElectronAPI } from "@electron-toolkit/preload";
-import { PlayerApi, TrackSource } from "@shared/types/player";
+import { PlayerApi, Track, TrackSource } from "@shared/types/player";
 import {
   ConfigApi,
   ExternalApiStatus,
@@ -49,6 +49,8 @@ declare global {
         };
         toggleDevTools: () => Promise<void>;
         showInExplorer: (filePath: string) => Promise<void>;
+        /** 把曲目文件复制到下载目录（桌面能力，Android 端一律返回 false） */
+        copyTrackFile: (track: Track) => Promise<boolean>;
         openLogsDir: () => Promise<string>;
         setLocale: (locale: LocaleCode) => void;
         focusMainWindow: () => Promise<void>;

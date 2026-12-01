@@ -3,11 +3,13 @@ import { shouldSkipKeywordTrack } from "@/utils/preset/skipKeywords";
 
 /** 候选歌曲计算上下文 */
 export interface CandidateContext {
+  /** 跳过 DJ / 串烧类曲目（Fuck DJ Mode） */
+  fuckDjMode?: boolean;
   playIndex: number;
   queue: readonly Track[];
   fmMode: boolean;
-  skipKeywordsSongs: boolean;
-  skipTrackKeywords: readonly string[];
+  skipKeywordsSongs?: boolean;
+  skipTrackKeywords?: readonly string[];
   shuffleMode: ShuffleMode;
 }
 

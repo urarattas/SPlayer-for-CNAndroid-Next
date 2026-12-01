@@ -50,6 +50,8 @@ import type {
   LoadResult,
   Track,
   FftData,
+  RepeatMode,
+  ShuffleMode,
 } from "@shared/types/player";
 import type { LibraryApi, ScanProgress } from "@shared/types/library";
 import type {
@@ -106,6 +108,8 @@ import type {
   StreamingSearchResult,
   StreamingServerConfig,
   StreamingServerInput,
+  StreamingFavoriteChange,
+  StreamingSyncState,
 } from "@shared/types/streaming";
 import type { LastfmApi, LastfmConnectResult, LastfmStatus } from "@shared/types/lastfm";
 import type {
@@ -120,7 +124,7 @@ import type {
   TopAlbum,
   TopArtist,
 } from "@shared/types/stats";
-import type { UpdateApi, UpdateEvent } from "@shared/types/update";
+import type { UpdateApi, UpdateEvent, UpdateState } from "@shared/types/update";
 import type { PlaylistApi } from "@shared/types/playlist";
 import type { RecognitionApi } from "@shared/types/recognition";
 import {
@@ -1095,6 +1099,25 @@ const androidWarn = (namespace: string, method: string): void => {
   console.debug(`[bridge:android] ${key} is not available on Android`);
 };
 
+/**
+ * 合成 Android 端的更新状态快照
+ *
+ * Android 通过 GitHub Release 侧载升级，没有应用内更新通道；UI 仍会消费 UpdateState，
+ * 因此这里返回一个终态快照，避免「检查更新」永久停留在 checking。
+ * @param phase - 期望的终态
+ * @returns 更新状态快照
+ */
+const androidUpdateState = (phase: "idle" | "upToDate"): UpdateState =>
+  ({
+    revision: 0,
+    channel: "stable",
+    phase,
+    mode: "external",
+    meta: null,
+    percent: 0,
+    error: null,
+  }) as unknown as UpdateState;
+
 /** Android 端曲库统计概览：本地曲库 ∪ 播放历史（在线曲目也计入，嵌入式 API 无曲库统计路由） */
 const androidLibraryStats = async (): Promise<LibraryStats> => {
   const [res, playedRes] = await Promise.all([
@@ -2035,7 +2058,7 @@ const bridge = {
               `/api/player/readLyricFile?filePath=${encodeURIComponent(filePath)}`,
             ).then((data) => ({ success: true, data }))
           : electronApi().player.readLyricFile(filePath),
-    syncPlayMode: (repeatMode: string, shuffleMode: string): void =>
+    syncPlayMode: (repeatMode: RepeatMode, shuffleMode: ShuffleMode): void =>
       isAndroid
         ? (androidWarn("player", "syncPlayMode"), noop())
         : electronApi().player.syncPlayMode(repeatMode, shuffleMode),
@@ -2152,6 +2175,13 @@ const bridge = {
         });
       };
     },
+    // 桌面端「预载 + 交叉过渡」依赖 Rust 引擎；Android 由原生 DefaultPreloadManager 负责，这里给占位实现
+    prepareNext: async (..._args: unknown[]): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
+    cancelPrepared: async (): Promise<void> => {},
+    transitionPrepared: async (..._args: unknown[]): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
+    getStreamInfo: async (): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
+    syncQueueIndex: (_index: number): void => {},
+    respondQueue: async (): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
   } satisfies PlayerApi,
 
   // ── android ─────────────────────────────────────────────────────────────────
@@ -2233,6 +2263,8 @@ const bridge = {
   // ── system ──────────────────────────────────────────────────────────────────
   system: {
     toggleDevTools: () => (isAndroid ? toggleEruda() : electronApi().system.toggleDevTools()),
+    // Android 端曲目文件由 SAF 托管，不支持复制为外部可见文件，直接如实返回失败
+    copyTrackFile: (_track: Track): Promise<boolean> => Promise.resolve(false),
     showInExplorer: (_filePath: string) =>
       isAndroid
         ? (androidWarn("system", "showInExplorer"), Promise.resolve())
@@ -2601,6 +2633,7 @@ const bridge = {
         : isAndroid
           ? subscribeAndroidScanProgress(callback)
           : electronApi().library.onScanProgress(callback),
+    quickSearch: async (): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
   } satisfies LibraryApi,
 
   // ── window ──────────────────────────────────────────────────────────────────
@@ -2709,6 +2742,11 @@ const bridge = {
         : isAndroid
           ? (androidWarn("window", "quit"), noop())
           : electronApi().window.quit(),
+    // Electron 启动握手（ready/startupComplete/startupFailed）与主窗口展开同步在 Android 无对应概念
+    ready: async (): Promise<void> => {},
+    startupComplete: async (): Promise<void> => {},
+    startupFailed: (): void => {},
+    setPlayerExpanded: (): void => {},
   } satisfies WindowApi,
 
   // ── desktopLyric ────────────────────────────────────────────────────────────
@@ -2871,6 +2909,8 @@ const bridge = {
         : electronApi().plugins.market(),
     onStatus: (callback: (info: PluginInfo) => void) =>
       isAndroid ? watchPluginStatusAndroid(callback) : electronApi().plugins.onStatus(callback),
+    setPermission: async (): Promise<void> => {},
+    search: async (): Promise<any> => ({ ok: false, plugins: [] }),
   } satisfies PluginsApi,
 
   // ── apis ────────────────────────────────────────────────────────────────────
@@ -2958,6 +2998,14 @@ const bridge = {
               res.content ? { content: res.content as string, format: res.format as string } : null,
             )
         : Promise.resolve(null),
+    forgetMatch: async (): Promise<void> => {},
+    rememberMatch: async (): Promise<void> => {},
+    searchCandidates: async (): Promise<any> => ({ ok: false, candidates: [] }),
+    fetchTTMLById: async (): Promise<any> => ({ ok: false, error: "UNSUPPORTED_ON_ANDROID" }),
+    getManualMatch: async (): Promise<any> => null,
+    setManualMatch: async (): Promise<void> => {},
+    clearManualMatch: async (): Promise<void> => {},
+    searchTTML: async (): Promise<any> => ({ ok: false, candidates: [] }),
   } satisfies LyricsApi,
 
   // ── comments ────────────────────────────────────────────────────────────────
@@ -3225,6 +3273,7 @@ const bridge = {
       isAndroid
         ? apiFetch<TopArtist[]>(`/api/stats/getTopArtists?limit=${limit}`)
         : electronApi().stats.getTopArtists(limit),
+    getRecentTracks: async (): Promise<Track[]> => [],
   } satisfies StatsApi,
 
   // ── hotkey ──────────────────────────────────────────────────────────────────
@@ -3265,7 +3314,8 @@ const bridge = {
           })()
         : electronApi().hotkey.setGlobalEnabled(enabled),
     probe: (accelerator: string) =>
-      isAndroid ? Promise.resolve(true) : electronApi().hotkey.probe(accelerator),
+      isAndroid ? Promise.resolve("ok" as const) : electronApi().hotkey.probe(accelerator),
+    setRecording: async (): Promise<void> => {},
     getConflicts: () => (isAndroid ? Promise.resolve([]) : electronApi().hotkey.getConflicts()),
     onTrigger: (callback: (id: HotkeyActionId) => void) =>
       isAndroid ? noopReturn(noop)() : electronApi().hotkey.onTrigger(callback),
@@ -3364,14 +3414,15 @@ const bridge = {
       isAndroid
         ? (androidWarn("streaming", "getArtistSongs"), Promise.resolve([]))
         : electronApi().streaming.getArtistSongs(serverId, artistId),
-    getStreamUrl: (serverId: string, trackId: string, playSessionId?: string) =>
-      isAndroid
-        ? unsupportedStreamingMethod("getStreamUrl")
-        : electronApi().streaming.getStreamUrl(serverId, trackId, playSessionId),
     getLyrics: (serverId: string, trackId: string, hint?: { artist?: string; title?: string }) =>
       isAndroid
         ? (androidWarn("streaming", "getLyrics"), Promise.resolve(null))
         : electronApi().streaming.getLyrics(serverId, trackId, hint),
+    // 流媒体整族在 Android 不可用，收藏与同步状态给空实现
+    getFavorite: async (): Promise<any> => ({ ok: true, favorites: [] }),
+    setFavorite: async (): Promise<any> => ({ ok: false, error: "STREAMING_NOT_SUPPORTED_ON_ANDROID" }),
+    onFavoriteChanged: (_callback: (change: StreamingFavoriteChange) => void): (() => void) => noop,
+    onSyncState: (_callback: (state: StreamingSyncState) => void): (() => void) => noop,
   } satisfies StreamingApi,
 
   // ── lastfm ──────────────────────────────────────────────────────────────────
@@ -3494,24 +3545,20 @@ const bridge = {
       if (isAndroid) return noop;
       return electronApi().download.onResolve(callback);
     },
+    lookup: async (): Promise<string | null> => null,
   } satisfies DownloadApi,
 
   // ── update ──────────────────────────────────────────────────────────────────
   update: {
     check: (manual: boolean) => {
       if (!isAndroid) return electronApi().update.check(manual);
-      // Android 无应用内更新通道：合成 notAvailable 事件，避免 UI 永久停留在 checking
-      androidUpdateListener?.({ type: "notAvailable", manual });
-      return Promise.resolve();
+      // Android 走 GitHub Release 侧载升级，没有应用内更新通道：直接给终态，避免 UI 停在 checking
+      const state = androidUpdateState("upToDate");
+      androidUpdateListener?.({ state, notification: "upToDate", manual });
+      return Promise.resolve(state);
     },
-    download: () =>
-      isAndroid
-        ? (androidWarn("update", "download"), Promise.resolve())
-        : electronApi().update.download(),
-    install: () =>
-      isAndroid
-        ? (androidWarn("update", "install"), Promise.resolve())
-        : electronApi().update.install(),
+    download: () => (isAndroid ? Promise.resolve(androidUpdateState("idle")) : electronApi().update.download()),
+    install: () => (isAndroid ? Promise.resolve(androidUpdateState("idle")) : electronApi().update.install()),
     openDownloadPage: () =>
       isAndroid
         ? (window.open("https://github.com/imsyy/SPlayer/releases", "_blank"), Promise.resolve())
@@ -3523,6 +3570,7 @@ const bridge = {
         if (androidUpdateListener === callback) androidUpdateListener = null;
       };
     },
+    getState: () => Promise.resolve(androidUpdateState("idle")),
   } satisfies UpdateApi,
 
   // ── playlist（本地歌单，Android 无 SQLite 歌单后端，降级为空实现）──────────

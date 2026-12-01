@@ -43,6 +43,7 @@ internal object KeepAlivePreferences {
   /** 用户开启保活，同时清除「用户已关闭」标记 */
   fun markEnabled(context: Context) {
     prefs(context).edit().putBoolean(KEY_ENABLED, true).putBoolean(KEY_USER_STOPPED, false).apply()
+    writeMarker(context, true)
   }
 
   /** 用户关闭保活 */
@@ -53,6 +54,7 @@ internal object KeepAlivePreferences {
       .putBoolean(KEY_USER_STOPPED, true)
       .putInt(KEY_RESTART_COUNT, 0)
       .apply()
+    writeMarker(context, false)
   }
 
   /** 记录一次服务拉起，供诊断页展示重启次数 */
@@ -62,6 +64,40 @@ internal object KeepAlivePreferences {
       .putLong(KEY_LAST_START_AT, System.currentTimeMillis())
       .putInt(KEY_RESTART_COUNT, current.getInt(KEY_RESTART_COUNT, 0) + 1)
       .apply()
+  }
+
+  /** 读取某类闹钟的排定时间（elapsedRealtime，毫秒） */
+  fun alarmDeadline(context: Context, key: String): Long = prefs(context).getLong(key, 0L)
+
+  /** 记录闹钟排定时间，避免同一 PendingIntent 被反复重设而后移 */
+  fun setAlarmDeadline(context: Context, key: String, at: Long) {
+    prefs(context).edit().putLong(key, at).apply()
+  }
+
+  fun clearAlarmDeadlines(context: Context) {
+    val all = prefs(context).all.keys.filter { it.startsWith("alarm_deadline_") }
+    if (all.isEmpty()) return
+    val editor = prefs(context).edit()
+    for (key in all) editor.remove(key)
+    editor.apply()
+  }
+
+  /**
+   * 跨进程读取开关状态
+   *
+   * :guard 进程与主进程不共享 SharedPreferences 缓存，用户在设置页关闭保活后守卫进程可能仍读到旧值
+   * 而反复拉起主进程。这里额外维护一个文件标记，供 :guard 每次重新读盘判断。
+   */
+  fun isEnabledCrossProcess(context: Context): Boolean {
+    val marker = java.io.File(context.filesDir, MARKER_FILE)
+    if (!marker.exists()) return isEnabled(context)
+    return runCatching { marker.readText().trim() == "1" }.getOrDefault(isEnabled(context))
+  }
+
+  private const val MARKER_FILE = "keep_alive_enabled.marker"
+
+  private fun writeMarker(context: Context, enabled: Boolean) {
+    runCatching { java.io.File(context.filesDir, MARKER_FILE).writeText(if (enabled) "1" else "0") }
   }
 
   /** 最近一次服务拉起时间戳（毫秒），0 表示从未拉起 */

@@ -463,7 +463,9 @@ const loadStreamingLyric = (
   detail: TrackDetail | null,
 ): Promise<void> =>
   withPluginPrefer(token, track, async () => {
-    const resolved = await resolveStreamingByPreference(track, () => token === currentToken);
+    const resolved = await resolveStreamingByPreference(track, {
+      shouldContinue: () => token === currentToken,
+    });
     if (token !== currentToken) return;
     const embeddedFallback = embeddedLyricFromDetail(detail);
     if (resolved && commitResolvedAndHasParsed(token, resolved)) return;

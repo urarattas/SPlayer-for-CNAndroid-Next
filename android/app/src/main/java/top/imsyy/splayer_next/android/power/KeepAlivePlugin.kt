@@ -37,7 +37,13 @@ class KeepAlivePlugin : Plugin() {
   @PluginMethod
   fun enable(call: PluginCall) {
     KeepAlivePreferences.markEnabled(context)
-    if (KeepAliveService.start(context)) call.resolve() else call.reject("KEEP_ALIVE_START_FAILED")
+    if (KeepAliveService.start(context)) {
+      call.resolve()
+    } else {
+      // 拉起失败时回滚开关，避免面板显示"已开启"而服务并未运行
+      KeepAlivePreferences.markUserStopped(context)
+      call.reject("KEEP_ALIVE_START_FAILED")
+    }
   }
 
   /** 关闭保活（仅用户操作可调用） */

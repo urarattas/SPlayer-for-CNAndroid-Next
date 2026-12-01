@@ -399,7 +399,7 @@ export const useUserStore = defineStore(
      * 进入喜欢歌单时核对远端红心列表，避免外部增删被本地缓存掩盖
      * @param force - 强制刷新曲目
      */
-    const ensureLikedPlaylist = (force = false): Promise<void> => {
+    const ensureLikedPlaylist = async (force = false): Promise<void> => {
       if (likedPlaylistSyncPromise) return likedPlaylistSyncPromise;
       const uid = profile.value?.userId;
       let playlistId = likedPlaylistId.value;
@@ -626,11 +626,12 @@ export const useUserStore = defineStore(
      * @param like - 目标红心状态
      * @param track - 可选的曲目对象，用于即时更新红心列表缓存
      */
-    const applySongLike = async (trackId: string, like: boolean): Promise<void> => {
+    const applySongLike = async (trackId: string, like: boolean, track?: Track): Promise<void> => {
       const uid = profile.value?.userId;
       if (!uid) throw new Error("请先登录音乐平台");
       if (pendingLikes.has(trackId)) throw new Error("该曲目的红心操作正在进行");
-      const operation = { wasLiked: likedSongIds.value.has(trackId) };
+      const wasLiked = likedSongIds.value.has(trackId);
+      const operation = { wasLiked };
       pendingLikes.set(trackId, operation);
       const requestId = accountVersion;
       likedSongIdsVersion++;
@@ -690,21 +691,17 @@ export const useUserStore = defineStore(
      * @param trackId - 曲目全局 ID
      * @returns 请求是否成功
      */
-    const toggleLike = async (trackId: string): Promise<boolean> => {
+    const toggleLike = async (trackId: string, _track?: Track): Promise<boolean> => {
       if (!profile.value || pendingLikes.has(trackId)) return false;
       const version = accountVersion;
       try {
-        await applySongLike(trackId, !likedSongIds.value.has(trackId));
+        await applySongLike(trackId, !likedSongIds.value.has(trackId), _track);
         const playlistId = likedPlaylistId.value;
-        if (playlistId && currentLikedPlaylistId === playlistId)
+        if (playlistId && currentLikedPlaylistId.value === playlistId)
           void refreshLikedPlaylist(playlistId);
         return true;
       } catch (err) {
         if (version !== accountVersion || !profile.value) return false;
-        likedPlaylistTracks.value = prevLikedTracks;
-        if (likedPlaylistId.value && tracksChanged) {
-          persistLikedPlaylistCache(likedPlaylistId.value, prevLikedTracks);
-        }
         console.warn("[user] toggle like failed:", err);
         return false;
       }
@@ -777,7 +774,7 @@ export const useUserStore = defineStore(
           await refreshPlaylists();
           return ids.length;
         } finally {
-          if (version === accountVersion && currentLikedPlaylistId === playlistId) {
+          if (version === accountVersion && currentLikedPlaylistId.value === playlistId) {
             void refreshLikedPlaylist(playlistId);
           }
         }
@@ -808,7 +805,7 @@ export const useUserStore = defineStore(
           await refreshPlaylists();
           return;
         } finally {
-          if (version === accountVersion && currentLikedPlaylistId === playlistId) {
+          if (version === accountVersion && currentLikedPlaylistId.value === playlistId) {
             void refreshLikedPlaylist(playlistId);
           }
         }

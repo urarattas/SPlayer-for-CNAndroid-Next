@@ -471,6 +471,19 @@ export const useStreamingStore = defineStore("streaming", () => {
     return initPromise;
   };
 
+  /**
+   * 解析流媒体播放地址
+   *
+   * Android 端没有宿主侧鉴权代理，流媒体整族能力不可用；这里统一抛错，
+   * 由 audioSource 的流媒体分支捕获后按「加载失败」处理，不会静默播空
+   */
+  const getStreamUrl = async (
+    _track: Track,
+    _options?: { playSessionId?: string },
+  ): Promise<string> => {
+    throw new Error("STREAMING_NOT_SUPPORTED_ON_ANDROID");
+  };
+
   return {
     servers,
     activeServerId,
@@ -501,5 +514,6 @@ export const useStreamingStore = defineStore("streaming", () => {
     isFavorite,
     refreshFavorite,
     toggleFavorite,
+    getStreamUrl,
   };
 });

@@ -379,6 +379,8 @@ export interface AppearanceSettings {
 
 /** 强迫症设置 */
 export interface PresetSettings {
+  /** 跳过 DJ / 串烧类曲目（Fuck DJ Mode） */
+  fuckDjMode: boolean;
   /** 跳过指定关键词歌曲 */
   skipKeywordsSongs: boolean;
   /** 跳过指定关键词列表 */

@@ -19,12 +19,14 @@ const pending = new Map<number, (result: FingerprintResult) => void>();
 /** 惰性创建 Worker 并接线消息回调；创建失败返回 null */
 const getWorker = (): Worker | null => {
   if (worker) return worker;
+  let instance: Worker;
   try {
-    worker = new FingerprintWorker();
+    instance = new FingerprintWorker();
+    worker = instance;
   } catch {
     return null;
   }
-  worker.onmessage = (ev: MessageEvent<FingerprintWorkerResponse>) => {
+  instance.onmessage = (ev: MessageEvent<FingerprintWorkerResponse>) => {
     const { id, ok, fingerprint, error } = ev.data;
     const resolve = pending.get(id);
     if (!resolve) return;
@@ -33,7 +35,7 @@ const getWorker = (): Worker | null => {
       ok ? { ok: true, fingerprint: fingerprint ?? "" } : { ok: false, error: error ?? "unknown" },
     );
   };
-  worker.onerror = () => {
+  instance.onerror = () => {
     // Worker 异常：失败所有挂起请求并丢弃实例，下次识别重建以从瞬时故障自愈
     for (const resolve of pending.values()) resolve({ ok: false, error: "afp-unavailable" });
     pending.clear();

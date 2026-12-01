@@ -189,6 +189,7 @@ export const useSettingsStore = defineStore(
 
     /** 强迫症设置 */
     const preset = reactive<PresetSettings>({
+      fuckDjMode: false,
       skipKeywordsSongs: false,
       skipTrackKeywords: [...DEFAULT_SKIP_TRACK_KEYWORDS],
       hideVipTag: false,

@@ -22,7 +22,6 @@ class KeepAliveReceiver : BroadcastReceiver() {
       ACTION_WATCHDOG_TICK,
       ACTION_REVIVE_TICK,
       Intent.ACTION_BOOT_COMPLETED,
-      ACTION_QUICKBOOT_POWERON,
       Intent.ACTION_MY_PACKAGE_REPLACED,
       -> Unit
     }
@@ -38,6 +37,5 @@ class KeepAliveReceiver : BroadcastReceiver() {
     private const val TAG = "SPlayerKeepAliveBoot"
     const val ACTION_WATCHDOG_TICK = "top.imsyy.splayer_next.android.power.WATCHDOG_TICK"
     const val ACTION_REVIVE_TICK = "top.imsyy.splayer_next.android.power.REVIVE_TICK"
-    const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
   }
 }

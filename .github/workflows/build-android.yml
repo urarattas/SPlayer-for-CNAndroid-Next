@@ -96,7 +96,7 @@ jobs:
           mkdir -p dist
           shopt -s nullglob
           for f in android/app/build/outputs/apk/release/*.apk; do
-            abi="$(basename "$f" .apk | sed -E 's/.*-(armeabi-v7a|arm64-v8a|x86|x86_64)$/\1/')"
+            abi="$(basename "$f" .apk | sed -E 's/^app-(.*)-release$/\1/')"
             if [ "$abi" = "$(basename "$f" .apk)" ]; then abi="universal"; fi
             cp "$f" "dist/SPlayer-CN-Android-${VERSION}-${abi}.apk"
           done
@@ -105,6 +105,11 @@ jobs:
           if [ ${#apks[@]} -eq 0 ]; then
             echo "::error::未生成任何 APK，检查 assembleRelease 输出目录"
             ls -la android/app/build/outputs/apk/release || true
+            exit 1
+          fi
+          # 分架构产物必须是 4 个不同的包，缺失说明 ABI 收集逻辑回归
+          if [ ${#apks[@]} -lt 4 ]; then
+            echo "::error::期望 4 个分架构 APK，实际只有 ${#apks[@]} 个：${apks[*]}"
             exit 1
           fi
           ls -lh dist
