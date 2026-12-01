@@ -427,7 +427,11 @@ class PlaybackManager private constructor(
           return
         }
         bufferingRecoveries++
-        Log.w(TAG, "buffering watchdog timeout, re-prepare attempt=$bufferingRecoveries")
+        Log.w(
+          TAG,
+          "buffering watchdog timeout, re-prepare attempt=$bufferingRecoveries " +
+            "pos=${player?.currentPosition ?: -1} src=${currentSource.take(48)}",
+        )
         // 自救前先清场：整曲下载 / 离线缓存下载的连接会与重建后的播放流继续抢占
         cancelPromotion()
         AudioCacheProvider.cancelFullDownload()
@@ -1794,6 +1798,12 @@ class PlaybackManager private constructor(
     urlExpireRetriedSongId = 0L
 
     val metadata = trackToMetadata(track)
+    // 告知缓存层当前播放的 key：播放期间不再对同一首歌发起整曲预取
+    AudioCacheProvider.setPlayingCacheKey(
+      track.url?.let { u ->
+        runCatching { AudioCacheProvider.resolveCacheKey(android.net.Uri.parse(u)) }.getOrNull()
+      },
+    )
     startTrackFromState(track.url, metadata, track.liked, true, autoPlay = false)
     if (positionMs > 0) restoreSeekAfterStart(positionMs)
     loadCoverBitmapAsync(metadata.coverUrl)

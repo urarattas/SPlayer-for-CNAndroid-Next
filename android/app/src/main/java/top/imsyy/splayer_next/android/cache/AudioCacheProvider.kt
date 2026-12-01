@@ -150,7 +150,7 @@ object AudioCacheProvider {
       CacheDataSink
         .Factory()
         .setCache(cache)
-        .setFragmentSize(Long.MAX_VALUE)
+        .setFragmentSize(FRAGMENT_SIZE_BYTES)
 
     return DataSource.Factory {
       val cf =
@@ -233,6 +233,12 @@ object AudioCacheProvider {
       }
 
       val startedAt = SystemClock.elapsedRealtime()
+      if (isHttp) {
+        emitDiagnosticLog(
+          "DIAG-AudioOpen",
+          "open pos=" + dataSpec.position + " len=" + dataSpec.length + " key=" + resolveCacheKey(dataSpec.uri),
+        )
+      }
       try {
         return ds.open(dataSpec)
       } finally {
@@ -265,6 +271,9 @@ object AudioCacheProvider {
       ds?.close()
     }
   }
+
+  /** 缓存写入片段大小：过大会让写锁长期独占，过小会增加元数据开销 */
+  private const val FRAGMENT_SIZE_BYTES = 2L * 1024 * 1024
 
   private val EPHEMERAL_QUERY_KEYS =
     setOf(
@@ -390,6 +399,21 @@ object AudioCacheProvider {
     prefetchUrlWithLength(appContext, url, DEFAULT_PREFETCH_BYTES, true)
   }
 
+  /**
+   * 正在播放曲目的缓存 key
+   *
+   * 播放流与整曲预取写同一个 key 会争抢 SimpleCache 的写锁（表现为卡缓冲、拖动一下又好了）。
+   * 播放期间禁止对同一 key 发起整曲预取。
+   */
+  @Volatile
+  private var playingCacheKey: String? = null
+
+  /** 标记当前正在播放曲目的缓存 key；传 null 表示停止 */
+  @JvmStatic
+  fun setPlayingCacheKey(key: String?) {
+    playingCacheKey = key
+  }
+
   @JvmStatic
   fun prefetchUrlFull(
     appContext: Context,
@@ -400,6 +424,10 @@ object AudioCacheProvider {
     val scheme = uri.scheme
     if (scheme == null || (scheme != "http" && scheme != "https")) return
     val cacheKey = resolveCacheKey(uri)
+    if (cacheKey == playingCacheKey) {
+      Log.d(PREFETCH_TAG, "skip full prefetch: key is currently playing ($cacheKey)")
+      return
+    }
     if (AudioPrefetchTtlIndex.getInstance(appContext).isPromoted(cacheKey)) return
     prefetchUrlWithLength(appContext, url, Long.MAX_VALUE, false)
   }
