@@ -30,7 +30,9 @@ Android 端却是 `main.ts` 模块初始化时才 `(window).api = bridge`，而 
 
 1. `bootstrap.ts` 在 `ready()` 之前按需动态 `import("@/services/bridge")`，Android 端先注入 `window.api`；
 2. `ready()`/`startupFailed()` 全部改成可选调用，失败路径不再依赖 `window.api`；
-3. 启动失败时把错误堆栈直接渲染到启动层，避免再次出现「只有 logo 的冻结屏」。
+3. 启动失败时把错误堆栈直接渲染到启动层，避免再次出现「只有 logo 的冻结屏」；
+4. 首屏交接超时护栏（8s）：`initPlayer()` 或原生桥挂起时也交出启动层；
+5. `mountApplication` 只记录 `initPlayer()` 的错误，播放后端异常不再阻塞首屏。
 
 ## 单元测试现状（本机 vitest）
 

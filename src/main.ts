@@ -119,7 +119,8 @@ export const mountApplication = async (): Promise<void> => {
   await router.isReady();
   app.mount("#app");
   await nextTick();
-  await initPlayer();
+  // 播放后端（原生插件 / 内嵌 Node 服务）初始化失败不应阻塞首屏：只记录错误，启动层照常交接
+  await initPlayer().catch((error) => console.error("[player] 初始化失败", error));
 };
 
 /** 启动层退出后恢复播放和快捷键 */

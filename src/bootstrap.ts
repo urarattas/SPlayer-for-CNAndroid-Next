@@ -1,3 +1,6 @@
+/** 首屏交接的最长等待；超时也交出启动层，避免任何后端问题把用户留在启动图 */
+const BOOTSTRAP_HANDOFF_TIMEOUT_MS = 8000;
+
 /** 显示启动层并在首屏就绪后移交播放控制，避免静态导入 Vue 或业务模块 */
 export const bootstrap = async (): Promise<void> => {
   const splash = document.getElementById("app-loading")!;
@@ -31,7 +34,14 @@ export const bootstrap = async (): Promise<void> => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
     const application = await import("./main");
-    await Promise.all([application.mountApplication(), entrance]);
+    // 超时护栏：首屏挂载或播放后端初始化挂起时也要交出启动层，避免永久停在启动图
+    await Promise.all([
+      Promise.race([
+        application.mountApplication(),
+        new Promise<void>((resolve) => setTimeout(resolve, BOOTSTRAP_HANDOFF_TIMEOUT_MS)),
+      ]),
+      entrance,
+    ]);
     // Vue 更新完成不代表浏览器已布局，保留一帧让底层界面完成绘制。
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
