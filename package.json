@@ -13,10 +13,10 @@
   "homepage": "https://splayer-next.imsyy.top",
   "repository": {
     "type": "git",
-    "url": "https://github.com/SPlayer-Dev/SPlayer-Next"
+    "url": "https://github.com/urarattas/SPlayer-for-CNAndroid-Next"
   },
   "bugs": {
-    "url": "https://github.com/SPlayer-Dev/SPlayer-Next/issues"
+    "url": "https://github.com/urarattas/SPlayer-for-CNAndroid-Next/issues"
   },
   "license": "AGPL-3.0",
   "license-file": "LICENSE",
