@@ -1913,26 +1913,23 @@ watch(
 .info-controls {
   position: absolute;
   right: 20px;
-  /* 必须整体高于底部悬浮控件（高度 clamp(260px, 30vh, 320px) + 安全区），
-     否则歌曲信息最后几行会被「收藏 / 加入列表 / 更多」那一排压住 */
+  /* 底部悬浮控件的操作行位于其内边距 64px 之后，因此这里只需让开「高度 - 64px」，
+     再留一行文字余量；取太大会把信息块顶到封面上 */
   bottom: calc(
-    clamp(300px, 36vh, 372px) +
+    clamp(240px, 29vh, 300px) +
       var(--mobile-safe-bottom, var(--android-fullscreen-safe-bottom, 0px))
   );
   left: 20px;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  /* 短屏兜底：信息块不与封面争抢空间 */
-  max-height: calc(100% - clamp(300px, 36vh, 372px));
-  overflow: hidden;
   pointer-events: auto;
 }
 
 .cover-region {
   display: flex;
   width: 100%;
-  min-height: clamp(220px, calc(var(--page-zoom-100vh, 100vh) * 0.42), 360px);
+  min-height: clamp(200px, calc(var(--page-zoom-100vh, 100vh) * 0.38), 340px);
   margin-top: calc(52px + var(--mobile-safe-top, var(--safe-area-top, 0px)));
   margin-bottom: 18px;
   flex-shrink: 0;

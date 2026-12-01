@@ -1817,7 +1817,8 @@ const publishAndroidUpdate = (
   manual?: boolean,
 ): UpdateState => {
   androidUpdateSnapshot = { ...androidUpdateSnapshot, ...patch, revision: ++androidUpdateRevision };
-  if (notification) androidUpdateListener?.({ state: androidUpdateSnapshot, notification, manual });
+  // 进度也要逐次推给界面：只在带 notification 时才发会导致下载进度条不动
+  androidUpdateListener?.({ state: androidUpdateSnapshot, notification, manual });
   return androidUpdateSnapshot;
 };
 

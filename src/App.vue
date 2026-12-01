@@ -35,7 +35,10 @@ onBeforeUnmount(() => unsubscribeOpenSettings());
 watch(
   () => settingsStore.appearance.cutoutMode,
   (mode) => {
-    void bridge.display.setCutoutMode(mode ?? "default");
+    const value = mode ?? "default";
+    void bridge.display.setCutoutMode(value);
+    // 同时把模式暴露给 CSS：延续到挖孔区时取消顶部安全区，界面才真正上移
+    document.documentElement.dataset.cutout = value;
   },
   { immediate: true },
 );

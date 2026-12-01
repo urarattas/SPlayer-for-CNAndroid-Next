@@ -45,6 +45,11 @@ img {
   -webkit-app-region: no-drag;
 }
 
+/* 全面屏（挖孔）适配：选择「延伸到短边」时取消顶部安全区，界面整体上移 */
+:root[data-cutout="shortEdges"] {
+  --safe-area-top: 0px;
+}
+
 /* Android 全面屏底部手势条兜底：当 env(safe-area-inset-bottom) 未注入时避免底栏被遮挡 */
 :root[data-platform="android"] {
   --android-safe-bottom: 24px;

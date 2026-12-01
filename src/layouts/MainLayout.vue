@@ -216,9 +216,28 @@ const mainPaddingClass = computed(() => {
  */
 const mainPaddingBottom = computed(() => {
   if (!useMobileLayout.value) return undefined;
-  const navTotal = "var(--phone-nav-total-height)";
+  // 浮岛隐藏（设置页、全屏播放器等）时不再为它留空间，播放栏会一起下移
+  const navTotal = showFloatingNav.value ? "var(--phone-nav-total-height)" : "0px";
   if (!showPlayerBar.value) return `calc(${navTotal} + 8px)`;
-  return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap))`;
+  return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap) + 12px)`;
+});
+
+/**
+ * 底部渐隐遮罩位置
+ *
+ * 让内容在悬浮控件上缘自然淡出，消除「突然被切断」的观感。
+ */
+const bottomFadeStyle = computed(() => {
+  if (!useMobileLayout.value) return undefined;
+  const anchor = showFloatingNav.value
+    ? "calc(var(--phone-nav-total-height) + var(--phone-player-gap) + var(--phone-player-height))"
+    : "calc(var(--safe-area-bottom) + var(--phone-player-height) + 8px)";
+  return {
+    bottom: anchor,
+    height: "40px",
+    background:
+      "linear-gradient(to top, rgb(var(--s-surface)) 0%, rgb(var(--s-surface) / 0.7) 45%, transparent 100%)",
+  };
 });
 
 /** 外层播放条样式 */
@@ -242,7 +261,10 @@ const playerBarWrapperClass = computed(() => {
 const mobilePlayerBarStyle = computed(() => {
   if (!useMobileLayout.value) return {};
   return {
-    bottom: "calc(var(--phone-nav-total-height) + var(--phone-player-gap))",
+    // 浮岛存在时浮在它上方；浮岛隐藏后整体下移到安全区之上
+    bottom: showFloatingNav.value
+      ? "calc(var(--phone-nav-total-height) + var(--phone-player-gap))"
+      : "calc(var(--safe-area-bottom) + 8px)",
     transform: "translateY(var(--android-keyboard-offset, 0px))",
   };
 });
@@ -331,6 +353,13 @@ watch(isPlayerExpanded, (expanded) => {
   </div>
 
   <!-- 底部播放栏 -->
+    <!-- 内容在悬浮控件上缘自然淡出，避免被硬切 -->
+    <div
+      v-if="useMobileLayout"
+      class="pointer-events-none fixed inset-x-0 z-40"
+      :style="bottomFadeStyle"
+    />
+
   <Transition
     enter-active-class="transition-transform duration-300 ease-out"
     leave-active-class="transition-transform duration-300 ease-in"
