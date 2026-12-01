@@ -63,7 +63,9 @@ jobs:
       - name: 安装 SDK 平台与构建工具
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          # nodejs-mobile-cordova 通过 CMake 构建 JNI 桥接层，AGP 默认要求 NDK r27 与 CMake 3.22.1
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;27.0.12077973" "cmake;3.22.1"
       - name: 安装依赖
         # 本仓库的 package.json 相对上游做过 Android 化裁剪，锁文件由 pnpm 现场收敛
         run: pnpm install --no-frozen-lockfile
