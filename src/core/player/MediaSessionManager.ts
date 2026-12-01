@@ -343,6 +343,7 @@ class MediaSessionManager {
   } | null {
     const status = useStatusStore();
     const userStore = useUserStore();
+    const media = useMediaStore();
     const playIndex = status.playIndex;
     const currentSource = status.currentSource;
     const fmMode = status.fmMode;
@@ -368,8 +369,14 @@ class MediaSessionManager {
       if (!t) continue;
       const isCurrent = fmMode ? i === 0 : i === playIndex;
       const isLiked = userStore.likedSongIds.has(t.id);
+      // 试听片段（30s）绝不能下发：原生会把 track.url 当作权威直链直接复用，
+      // 既绕过「允许试听播放」开关，又会在试听结束后反复重载同一段音频
       const knownUrl =
-        isCurrent && currentSource ? currentSource : t.source === "local" ? t.path : null;
+        isCurrent && currentSource && !media.trialPlayback
+          ? currentSource
+          : t.source === "local"
+            ? t.path
+            : null;
 
       tracks.push({
         track: t,

@@ -2070,8 +2070,8 @@ class PlaybackManager private constructor(
         updateNotification()
         emitPlaybackState(true)
         emitProgressChanged()
-        nativeRecoverySongId = 0L
-        nativeRecoveryAttempts = 0
+        // 注意：这里不清零 nativeRecoveryAttempts。若直链本身不可用（例如反复取到试听片段），
+        // 清零会让「恢复成功 → 再次失败」无限循环；同一首的累计重试次数必须保持单调。
         prefetchUpcomingUrls()
       }
     }
@@ -2122,8 +2122,8 @@ class PlaybackManager private constructor(
         updateNotification()
         emitPlaybackState(true)
         emitProgressChanged()
-        nativeRecoverySongId = 0L
-        nativeRecoveryAttempts = 0
+        // 恢复成功也不清零重试计数：直链不可用（例如反复拿到试听片段）时，
+        // 清零会造成「恢复 → 再失败」无限重试。切歌由 playFromQueue 统一点零。
         prefetchUpcomingUrls()
       }
     }

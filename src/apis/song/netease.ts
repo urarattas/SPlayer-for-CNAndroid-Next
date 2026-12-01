@@ -27,7 +27,18 @@ const NETEASE_LEVEL: Record<QualityLevel, string> = {
 };
 
 export type NeteasePlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
+  | {
+      available: true;
+      url: string;
+      isTrial: boolean;
+      /** 服务端实际返回的码率（bps） */
+      br?: number;
+      /** 服务端实际返回的容器格式（mp3 / flac 等） */
+      format?: string;
+      /** 文件大小（字节） */
+      size?: number;
+    }
+  | { available: false; errorCode: ErrorCode };
 
 export interface NeteaseSessionRecovery {
   /** 发起请求前是否处于登录状态 */
@@ -45,9 +56,27 @@ export const classifyNeteasePlayUrl = (item: unknown): NeteasePlayUrlResult => {
   if (!item || typeof item !== "object") {
     return { available: false, errorCode: ErrorCode.NETEASE_UNAVAILABLE };
   }
-  const data = item as { url?: unknown; freeTrialInfo?: unknown; fee?: unknown };
+  const data = item as {
+    url?: unknown;
+    freeTrialInfo?: unknown;
+    fee?: unknown;
+    br?: unknown;
+    type?: unknown;
+    size?: unknown;
+  };
   if (typeof data.url === "string" && data.url) {
-    return { available: true, url: data.url, isTrial: data.freeTrialInfo != null };
+    // br/type/size 是「实际下发」的流参数，和请求档位无关，界面据此展示真实音质
+    return {
+      available: true,
+      url: data.url,
+      isTrial: data.freeTrialInfo != null,
+      br: typeof data.br === "number" && data.br > 0 ? data.br : undefined,
+      format:
+        typeof data.type === "string" && /^[a-z0-9]+$/i.test(data.type)
+          ? data.type.toLowerCase()
+          : undefined,
+      size: typeof data.size === "number" && data.size > 0 ? data.size : undefined,
+    };
   }
   const fee = Number(data.fee);
   if (fee === 1 || fee === 4) {

@@ -66,8 +66,34 @@ export type OnlineResolveResult =
       isTrial: boolean;
       provider: "official" | "plugin" | "trial";
       pluginId?: string;
+      /** 服务端实际下发的音质；缺省表示未知，由调用方回落请求档位 */
+      playbackQuality?: AudioQuality;
     }
   | { ok: false; errorCode: ErrorCode };
+
+/**
+ * 依据服务端实际下发的码率与格式推断音质
+ *
+ * 网易云会按账号权益降级下发，因此不能用「请求档位」当真实音质。
+ * @param br - 实际码率（bps）
+ * @param format - 实际容器格式
+ * @returns 音质信息；缺少码率时返回 undefined
+ */
+const qualityFromNeteaseStream = (
+  br: number | undefined,
+  format: string | undefined,
+): AudioQuality | undefined => {
+  if (!br || br <= 0) return undefined;
+  const hiRes = br >= 1_400_000;
+  const lossless = hiRes || br >= 900_000 || format === "flac";
+  return {
+    codec: format ?? (lossless ? "flac" : "mp3"),
+    sampleRate: hiRes ? 96000 : 44100,
+    bitsPerSample: hiRes ? 24 : 16,
+    bitRate: br,
+    channels: 2,
+  };
+};
 
 /**
  * 当前播放音质展示。? * 仅用于当前播?UI，对齐用户本次请求的档位，避免沿用歌曲详情里的最高可用品质? * @param songLevel - 用户设置的播放音质档? */
@@ -251,7 +277,13 @@ const resolveOfficialOnlineUrl = async (
         officialErrorCode = resolved.errorCode;
       } else if (!resolved.isTrial) {
         return {
-          resolved: { ok: true, url: resolved.url, isTrial: false, provider: "official" },
+          resolved: {
+            ok: true,
+            url: resolved.url,
+            isTrial: false,
+            provider: "official",
+            playbackQuality: qualityFromNeteaseStream(resolved.br, resolved.format),
+          },
           trialUrl: null,
           officialErrorCode: null,
         };
@@ -450,7 +482,8 @@ export const resolveTrackSource = async (
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
-        playbackQuality,
+        // 优先用服务端实际下发的音质；未知时回落请求档位（缓存/流媒体等路径）
+        playbackQuality: resolved.playbackQuality ?? playbackQuality,
       };
       if (cacheEnabled && !resolved.isTrial) {
         result.cacheRequest = async () => {
