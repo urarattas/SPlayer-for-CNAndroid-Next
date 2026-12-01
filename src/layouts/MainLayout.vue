@@ -214,12 +214,23 @@ const mainPaddingClass = computed(() => {
  *
  * CSS calc 的 + 两侧必须有空格，这里统一用内联样式输出，避免 Tailwind 任意值转义问题。
  */
-const mainPaddingBottom = computed(() => {
+const mainBottomInset = computed(() => {
   if (!useMobileLayout.value) return undefined;
   // 浮岛隐藏（设置页、全屏播放器等）时不再为它留空间，播放栏会一起下移
   const navTotal = showFloatingNav.value ? "var(--phone-nav-total-height)" : "0px";
   if (!showPlayerBar.value) return `calc(${navTotal} + 8px)`;
-  return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap) + 12px)`;
+  return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap))`;
+});
+
+/** 顶部渐隐遮罩位置：内容滚到顶栏下方时自然淡出 */
+const topFadeStyle = computed(() => {
+  if (!useMobileLayout.value) return undefined;
+  return {
+    top: "calc(52px + var(--safe-area-top))",
+    height: "16px",
+    background:
+      "linear-gradient(to bottom, rgb(var(--s-surface)) 0%, rgb(var(--s-surface) / 0.7) 45%, transparent 100%)",
+  };
 });
 
 /**
@@ -334,7 +345,7 @@ watch(isPlayerExpanded, (expanded) => {
         ref="mainContainerRef"
         class="flex-1 overflow-y-auto overflow-x-hidden"
         :class="mainPaddingClass"
-        :style="{ paddingBottom: mainPaddingBottom }"
+        :style="{ marginBottom: mainBottomInset }"
       >
         <RouterView v-slot="{ Component }">
           <Transition
@@ -353,6 +364,13 @@ watch(isPlayerExpanded, (expanded) => {
   </div>
 
   <!-- 底部播放栏 -->
+    <!-- 顶栏下方过渡：避免内容被顶栏硬切 -->
+    <div
+      v-if="useMobileLayout"
+      class="pointer-events-none fixed inset-x-0 z-40"
+      :style="topFadeStyle"
+    />
+
     <!-- 内容在悬浮控件上缘自然淡出，避免被硬切 -->
     <div
       v-if="useMobileLayout"

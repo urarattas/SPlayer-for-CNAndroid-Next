@@ -45,8 +45,9 @@ img {
   -webkit-app-region: no-drag;
 }
 
-/* 全面屏（挖孔）适配：选择「延伸到短边」时取消顶部安全区，界面整体上移 */
-:root[data-cutout="shortEdges"] {
+/* 全面屏（挖孔）适配：延伸到挖孔区时取消顶部安全区，界面整体上移 */
+:root[data-cutout="shortEdges"],
+:root[data-cutout="always"] {
   --safe-area-top: 0px;
 }
 

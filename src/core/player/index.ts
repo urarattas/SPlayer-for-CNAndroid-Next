@@ -2,6 +2,7 @@ import type { PlaybackContext, Track } from "@shared/types/player";
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@/types/netease";
 import { handleEvent } from "./events";
+import { waitForEmbeddedApiReady } from "@/utils/embeddedApi";
 import type { RepeatMode, ShuffleMode } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
@@ -1280,6 +1281,30 @@ export const initPlayer = async (): Promise<void> => {
   }
 };
 
+/**
+ * Android 冷启动兜底重试
+ *
+ * 原生解析音源依赖内嵌 Node 服务，冷启动时服务可能尚未监听端口，首次恢复会失败
+ * （表现为有歌但不出声，手动切上一首/下一首又能播）。等服务就绪后若仍在停着就重试一次。
+ * @param index - 队列索引
+ * @param position - 恢复进度（毫秒）
+ */
+const retryRestoreWhenApiReady = (index: number, position: number): void => {
+  void (async () => {
+    const ready = await waitForEmbeddedApiReady().catch(() => false);
+    if (!ready) return;
+    const status = useStatusStore();
+    if (status.state === "playing" || status.trackLoading) return;
+    if (!useMediaStore().track) return;
+    try {
+      await mediaSessionManager.syncAndroidPlaybackContext();
+      await bridge.android.playIndex(index, position);
+    } catch (error) {
+      console.warn("[player] 内嵌服务就绪后重试恢复播放失败", error);
+    }
+  })();
+};
+
 /** 恢复上次播放状态 */
 export const restoreLastTrack = async (): Promise<void> => {
   const status = useStatusStore();
@@ -1300,7 +1325,9 @@ export const restoreLastTrack = async (): Promise<void> => {
     await mediaSessionManager.syncAndroidPlaybackContext();
     if (settings.system.player.autoPlay) {
       const resumePosition = settings.system.player.rememberLastTrack ? lastPosition : 0;
-      await bridge.android.playIndex(status.fmMode ? 0 : status.playIndex, resumePosition);
+      const resumeIndex = status.fmMode ? 0 : status.playIndex;
+      await bridge.android.playIndex(resumeIndex, resumePosition);
+      retryRestoreWhenApiReady(resumeIndex, resumePosition);
     } else {
       status.state = "idle";
     }
