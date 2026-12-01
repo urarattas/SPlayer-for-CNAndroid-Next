@@ -91,7 +91,6 @@ declare module 'vue' {
     IconLucideCaptions: typeof import('~icons/lucide/captions')['default']
     IconLucideCheck: typeof import('~icons/lucide/check')['default']
     IconLucideChevronDown: typeof import('~icons/lucide/chevron-down')['default']
-    IconLucideChevronLeft: typeof import('~icons/lucide/chevron-left')['default']
     IconLucideChevronRight: typeof import('~icons/lucide/chevron-right')['default']
     IconLucideChevronUp: typeof import('~icons/lucide/chevron-up')['default']
     IconLucideCircleArrowUp: typeof import('~icons/lucide/circle-arrow-up')['default']

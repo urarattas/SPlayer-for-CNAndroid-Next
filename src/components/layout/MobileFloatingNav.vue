@@ -311,10 +311,11 @@ const handleSelect = (index: number): void => {
 }
 
 .lg-navbar__bg--glass {
-  background-color: rgb(var(--s-surface-panel) / 0.6);
-  backdrop-filter: blur(24px) saturate(1.5);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  border: 1px solid rgb(var(--s-on-surface) / 0.06);
+  /* 比播放条更不透明：底部导航需要压住穿过的列表内容，否则文字会透出来发糊 */
+  background-color: rgb(var(--s-surface-panel) / 0.92);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+  border: 1px solid rgb(var(--s-on-surface) / 0.08);
 }
 
 .lg-navbar__bg--solid {
@@ -341,7 +342,7 @@ const handleSelect = (index: number): void => {
 }
 
 .lg-navbar__thumb-inner--glass {
-  background-color: rgb(var(--s-surface) / 0.8);
+  background-color: rgb(var(--s-surface) / 0.92);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgb(var(--s-primary) / 0.15);

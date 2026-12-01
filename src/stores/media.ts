@@ -26,6 +26,9 @@ export const useMediaStore = defineStore("media", () => {
   /** 当前播放的来源上下文 */
   const playbackContext = shallowRef<PlaybackContext>();
 
+  /** 当前播放源是否为试听片段（用于界面如实标注，而非展示歌曲标称音质） */
+  const trialPlayback = ref(false);
+
   /** 当前歌曲详细信息 */
   const detail = shallowRef<TrackDetail | null>(null);
 
@@ -287,7 +290,14 @@ export const useMediaStore = defineStore("media", () => {
     syncToMain();
   };
 
+  /** 更新试听播放标记 */
+  const setTrialPlayback = (value: boolean): void => {
+    trialPlayback.value = value;
+  };
+
   return {
+    trialPlayback,
+    setTrialPlayback,
     track,
     playbackContext,
     detail,

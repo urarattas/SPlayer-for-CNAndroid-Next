@@ -31,6 +31,7 @@ import top.imsyy.splayer_next.android.power.KeepAlivePlugin
 import top.imsyy.splayer_next.android.power.KeepAlivePreferences
 import top.imsyy.splayer_next.android.power.KeepAliveService
 import top.imsyy.splayer_next.android.update.AppUpdatePlugin
+import top.imsyy.splayer_next.android.display.AppDisplayPlugin
 
 class MainActivity : BridgeActivity() {
   companion object {
@@ -72,6 +73,7 @@ class MainActivity : BridgeActivity() {
     registerPlugin(ExternalApiPlugin::class.java)
     registerPlugin(KeepAlivePlugin::class.java)
     registerPlugin(AppUpdatePlugin::class.java)
+    registerPlugin(AppDisplayPlugin::class.java)
     // 用户开启过保活则随 App 启动恢复常驻（关闭只能由用户在设置页/通知栏操作）
     if (KeepAlivePreferences.isEnabled(this)) KeepAliveService.start(this)
     super.onCreate(savedInstanceState)

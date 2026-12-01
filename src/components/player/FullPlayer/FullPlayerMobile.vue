@@ -11,7 +11,6 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import * as player from "@/core/player";
 import { formatTime } from "@/utils/time";
-import { getQualityLabel } from "@/utils/quality";
 import { isAndroid, isAndroidNative, isAndroidPreview, resolveCoverUrl } from "@/services/bridge";
 
 import PlayerCover from "./PlayerCover.vue";
@@ -98,7 +97,6 @@ const isPadPortrait = computed(() => isAndroidTablet.value && isPortrait.value);
 const enableWordBlockSegmentation = computed(() => isAndroidPhone.value && isPortrait.value);
 /** 歌词底部排除区高度：与 .lyric-floating-controls 使用同一尺寸，避免底栏区域和歌词预留高度脱节。 */
 const lyricBottomExclusionPx = computed(() => Math.max(260, Math.min(320, height.value * 0.3)));
-const qualityLabel = computed(() => getQualityLabel(media.detail?.quality) || "—");
 const hasTrack = computed(() => Boolean(media.track));
 const volumePercent = computed(() => Math.round(status.volume * 100));
 const landscapeQueueBadgeText = computed(() =>
@@ -1704,7 +1702,6 @@ watch(
           />
           <div class="lyric-floating-time-row">
             <span>{{ formatTime(position) }}</span>
-            <span class="lyric-floating-quality">{{ qualityLabel }}</span>
             <span>-{{ formatTime(Math.max(duration - position, 0)) }}</span>
           </div>
         </div>
@@ -1916,14 +1913,19 @@ watch(
 .info-controls {
   position: absolute;
   right: 20px;
+  /* 必须整体高于底部悬浮控件（高度 clamp(260px, 30vh, 320px) + 安全区），
+     否则歌曲信息最后几行会被「收藏 / 加入列表 / 更多」那一排压住 */
   bottom: calc(
-    clamp(204px, 23vh, 248px) +
+    clamp(300px, 36vh, 372px) +
       var(--mobile-safe-bottom, var(--android-fullscreen-safe-bottom, 0px))
   );
   left: 20px;
   z-index: 10;
   display: flex;
   flex-direction: column;
+  /* 短屏兜底：信息块不与封面争抢空间 */
+  max-height: calc(100% - clamp(300px, 36vh, 372px));
+  overflow: hidden;
   pointer-events: auto;
 }
 
@@ -2435,15 +2437,6 @@ watch(
   text-align: right;
 }
 
-.lyric-floating-quality {
-  display: inline-flex;
-  min-width: 72px;
-  align-items: center;
-  justify-content: center;
-  color: rgb(var(--s-cover) / 0.78);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
 
 .lyric-floating-buttons {
   display: flex;

@@ -88,11 +88,17 @@ const sourceLabel = computed(() => {
 });
 
 /** 音质等级标签 */
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
+/** 实际播放音质：播放器解析后会把真实音质回填到 track.quality，优先用它 */
+const quality = computed(() => media.track?.quality ?? media.detail?.quality);
+/** 试听片段不展示标称音质，直接标注「试听」 */
+const qualityText = computed(() =>
+  media.trialPlayback ? t("quality.trial") : qualityLabel.value,
+);
+const qualityLabel = computed(() => (quality.value?.codec ? getQualityLabel(quality.value) : "—"));
 
 /** 是否为无损级别（显示图标） */
 const showLosslessIcon = computed(() => {
+  if (media.trialPlayback) return false;
   const level = getQualityLevel(quality.value);
   return level === "hi-res" || level === "lossless";
 });
@@ -190,7 +196,7 @@ defineExpose({ getHeroTitleRect, getHeroArtistRect });
             class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 cursor-pointer transition-colors hover:border-cover/60"
           >
             <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
-            {{ qualityLabel }}
+            {{ qualityText }}
           </span>
         </template>
         <div v-if="quality" class="min-w-48 text-xs">

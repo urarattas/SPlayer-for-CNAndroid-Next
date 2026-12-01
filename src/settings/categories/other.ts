@@ -1,3 +1,4 @@
+import { useQuickActions } from "@/settings/useQuickActions";
 import type { SettingCategory } from "@/types/settings-schema";
 import PlatformAccount from "@/components/settings/custom/PlatformAccount.vue";
 import SkipKeywordsConfig from "@/components/settings/custom/SkipKeywordsConfig.vue";
@@ -95,6 +96,26 @@ const otherCategory: SettingCategory = {
           type: "switch",
           binding: { store: "settings", path: "preset.showSubtitle" },
           defaultValue: true,
+        },
+      ],
+    },
+    {
+      id: "quickActions",
+      items: [
+        {
+          key: "uiZoomAction",
+          type: "button",
+          action: () => useQuickActions().openUiZoom(),
+        },
+        {
+          key: "reloadAction",
+          type: "button",
+          action: () => useQuickActions().reloadApp(),
+        },
+        {
+          key: "devtoolsAction",
+          type: "button",
+          action: () => useQuickActions().openDevTools(),
         },
       ],
     },

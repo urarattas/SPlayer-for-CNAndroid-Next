@@ -198,19 +198,27 @@ const sidebarClass = computed(() => {
   return classes.join(" ");
 });
 
-const phoneNavTotal = "var(--phone-nav-total-height)";
-const phonePlayerExtra =
-  "calc(var(--phone-player-height)+var(--phone-player-gap)+var(--phone-content-gap))";
-
 /** 主内容区底部 padding：为浮岛 + 底栏 + 安全区让出空间 */
 const mainPaddingClass = computed(() => {
   // PC 布局沿用原 mb-20 语义（底栏 80px），改用 padding 表达
   if (!useMobileLayout.value) {
     return showPlayerBar.value && appearance.layoutMode !== "floating" ? "pb-20" : "";
   }
-  // 移动端：底栏总高 + 安全区；有浮岛时再叠加浮岛空间
-  if (!showPlayerBar.value) return `pb-[calc(${phoneNavTotal}+8px)]`;
-  return `pb-[calc(${phoneNavTotal}+${phonePlayerExtra})]`;
+  // 移动端底部留白改由内联样式给出（Tailwind 任意值里的 calc 不能带空格，
+  // 直接写 \`calc(a+b)\` 会被浏览器判为非法并整条丢弃，内容就会钻到浮岛底下）
+  return "";
+});
+
+/**
+ * 移动端主内容区底部留白
+ *
+ * CSS calc 的 + 两侧必须有空格，这里统一用内联样式输出，避免 Tailwind 任意值转义问题。
+ */
+const mainPaddingBottom = computed(() => {
+  if (!useMobileLayout.value) return undefined;
+  const navTotal = "var(--phone-nav-total-height)";
+  if (!showPlayerBar.value) return `calc(${navTotal} + 8px)`;
+  return `calc(${navTotal} + var(--phone-player-height) + var(--phone-player-gap) + var(--phone-content-gap))`;
 });
 
 /** 外层播放条样式 */
@@ -292,7 +300,10 @@ watch(isPlayerExpanded, (expanded) => {
     <!-- 右侧主区域 -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0">
       <!-- 顶部导航 -->
-      <header class="min-h-16 shrink-0 flex items-center px-3 pt-[env(safe-area-inset-top,0px)]">
+      <header
+        class="shrink-0 flex items-center px-3"
+        :class="useMobileLayout ? 'min-h-13 pt-[max(env(safe-area-inset-top,0px),2px)]' : 'min-h-16 pt-[env(safe-area-inset-top,0px)]'"
+      >
         <NavHeader />
       </header>
 
@@ -301,6 +312,7 @@ watch(isPlayerExpanded, (expanded) => {
         ref="mainContainerRef"
         class="flex-1 overflow-y-auto overflow-x-hidden"
         :class="mainPaddingClass"
+        :style="{ paddingBottom: mainPaddingBottom }"
       >
         <RouterView v-slot="{ Component }">
           <Transition

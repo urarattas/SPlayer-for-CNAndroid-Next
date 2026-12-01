@@ -652,7 +652,8 @@
     "dspSection": "音频处理",
     "tempoPitch": "变速变调",
     "limiter": "输出限幅器",
-    "resampling": "重采样"
+    "resampling": "重采样",
+    "trial": "试听"
   },
   "playlist": {
     "title": "播放列表",
@@ -883,7 +884,8 @@
       "softwareAnimations": "过渡与动画",
       "fullPlayer": "播放器",
       "playerBackground": "播放器背景",
-      "power": "后台常驻"
+      "power": "后台常驻",
+      "quickActions": "快捷操作"
     },
     "about": {
       "checkUpdate": "检查更新",
@@ -2707,6 +2709,25 @@
         "disabled": "已关闭后台保活",
         "failed": "操作失败，请检查通知权限后重试"
       }
+    },
+    "uiZoomAction": {
+      "label": "界面缩放",
+      "description": "调整整体 UI 缩放比例，适配不同屏幕密度。"
+    },
+    "reloadAction": {
+      "label": "重新加载界面",
+      "description": "重载 WebView 页面，用于样式或语言切换后立即生效。"
+    },
+    "devtoolsAction": {
+      "label": "开发者工具",
+      "description": "打开内置调试面板，仅在排查问题时使用。"
+    },
+    "cutoutMode": {
+      "label": "全面屏 / 挖孔适配",
+      "description": "控制界面是否延伸到挖孔（摄像头）区域。选「延伸到短边」可获得最大的可用高度。",
+      "default": "跟随系统",
+      "shortEdges": "延伸到短边（沉浸）",
+      "never": "不延伸（留边）"
     }
   },
   "collection": {

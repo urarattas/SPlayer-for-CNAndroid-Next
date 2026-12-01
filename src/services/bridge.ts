@@ -37,6 +37,7 @@ import {
 } from "@/plugins/androidAppIcon";
 import { AndroidKeepAlive, type KeepAliveStatus } from "@/plugins/androidKeepAlive";
 import { SPlayerUpdate } from "@/plugins/androidUpdate";
+import { AndroidDisplay, type CutoutMode } from "@/plugins/androidDisplay";
 import { compareAppVersion } from "@/utils/version";
 import { AndroidSongCache } from "@/plugins/androidSongCache";
 import { AndroidLanShare, type LanDevice } from "@/plugins/androidLanShare";
@@ -3930,6 +3931,17 @@ const bridge = {
               port: number;
             }>("/api/lanShare/getLocalIPs")
           : Promise.resolve({ ok: true as const, ips: [], port: 18098 }),
+  },
+  // ── display（全面屏 / 挖孔适配）────────────────────────────────────────────
+  display: {
+    /** 设置窗口是否延伸到挖孔区域；非原生环境为 no-op */
+    setCutoutMode: (mode: CutoutMode): Promise<void> =>
+      isAndroidNative ? (AndroidDisplay.setCutoutMode({ mode }) as unknown as Promise<void>) : Promise.resolve(),
+    /** 读取当前挖孔模式 */
+    getCutoutMode: (): Promise<{ mode: string; supported: boolean }> =>
+      isAndroidNative
+        ? (AndroidDisplay.getCutoutMode() as unknown as Promise<{ mode: string; supported: boolean }>)
+        : Promise.resolve({ mode: "default", supported: false }),
   },
   // ── keepAlive（中国 ROM 特化后台保活）───────────────────────────────────────
   keepAlive: {

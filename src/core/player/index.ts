@@ -292,7 +292,13 @@ const loadTrackSourceWithFallback = async (
   initialResolved?: ResolvedTrackSource | null,
 ): Promise<LoadSourceResult> => {
   const retry = createSourceRetryState();
-  let firstTry = initialResolved ?? null;
+  // 预载结果是上一轮设置下的产物：若它来自试听源而当前设置已禁止试听，必须丢弃重新解析，
+  // 否则关闭「允许试听播放」后仍会命中缓存的试听 URL
+  const trialAllowed = useSettingsStore().player.allowTrialPlay;
+  let firstTry =
+    initialResolved && (initialResolved.provider !== "trial" || trialAllowed)
+      ? initialResolved
+      : null;
   while (true) {
     const usingInitial = firstTry !== null;
     const resolved = firstTry ?? (await resolveTrackSourceWithRetry(track, retry));
@@ -414,6 +420,7 @@ const loadTrack = async (track: Track | null, context?: PlaybackContext): Promis
       } else if (result.ok) {
         // 用户主动触发的成功播放记入历史；initPlayer 的恢复路径走 load() 不经此处
         void useHistoryStore().record(withResolvedQuality(track, resolved));
+        useMediaStore().setTrialPlayback(resolved.provider === "trial");
         if (resolved.cacheRequest) {
           cacheScheduler.schedule(track.id, resolved.cacheRequest);
         }

@@ -127,13 +127,32 @@ jobs:
           fi
           ls -lh dist
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: 收集本次提交记录
+        id: changelog
+        run: |
+          set -euo pipefail
+          git fetch --tags --force --quiet || true
+          PREV="$(git rev-parse -q --verify refs/tags/nightly || true)"
+          if [ -n "$PREV" ]; then
+            RANGE="$PREV..HEAD"
+          else
+            RANGE="HEAD"
+          fi
+          # 列出区间内的全部提交（不含合并提交），一条提交一行；一次推送多个提交会全部列出
+          CHANGELOG="$(git log $RANGE --no-merges -n 100 --pretty='- %s (`%h`)' 2>/dev/null | grep -v '\[skip ci\]' || true)"
+          if [ -z "$CHANGELOG" ]; then CHANGELOG="- 无新增提交"; fi
+          {
+            echo "changelog<<CHANGELOG_EOF"
+            echo "$CHANGELOG"
+            echo "CHANGELOG_EOF"
+          } >> "$GITHUB_OUTPUT"
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: SPlayer-CN-Android-APKs
           path: dist/*.apk
           retention-days: 14
-      - name: 发布 latest Release
+      - name: 发布 Nightly Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
@@ -143,14 +162,12 @@ jobs:
           prerelease: false
           generate_release_notes: false
           body: |
-            ## SPlayer CN Android Next · Nightly
+            **版本** `${{ steps.collect.outputs.version }}` · `${{ github.sha }}`
 
-            - 版本：`${{ steps.collect.outputs.version }}`（版本号 = 上游基准 + UTC 构建时间 YYMMDDHH，每次构建单调递增）
-            - 构建来源：`${{ github.sha }}`（${{ github.ref_name }}）
-            - 架构：arm64-v8a / armeabi-v7a / x86 / x86_64 分架构安装包（按设备选择）
-            - 特性：中国 ROM 后台保活（默认零通知）、官方插件系统、手机端 UI 适配
+            ### 本次更新
+            ${{ steps.changelog.outputs.changelog }}
 
-            > 本标签为滚动更新标签，每次构建都会覆盖为最新产物；签名如果在仓库 Secrets 中配置了
-            > `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`
-            > 则使用正式签名，否则使用 debug 签名（可直接安装，但覆盖安装需签名一致）。
+            > 滚动标签，每次构建覆盖为最新产物；请按设备架构下载对应 APK 覆盖安装。
+            >
+            > 版本号 = 上游基准 + UTC 构建时间（YYMMDDHH），例如 `1.2.1.26120104`。
           files: dist/*.apk

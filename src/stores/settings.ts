@@ -108,6 +108,7 @@ export const useSettingsStore = defineStore(
 
     /** 外观 */
     const appearance = reactive<AppearanceSettings>({
+      cutoutMode: "default",
       layoutMode: "default",
       songListStyle: "comfortable",
       routeTransition: "fade",

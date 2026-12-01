@@ -18,7 +18,7 @@ const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !medi
 
 /** 实际播放音质；详情加载前使用歌曲自身的音质信息。 */
 const quality = computed(() => media.detail?.quality ?? media.track?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
+const qualityLabel = computed(() => (quality.value?.codec ? getQualityLabel(quality.value) : "—"));
 
 /** 音质偏好下拉选项 */
 const qualityOptions = computed<SSelectOption[]>(() => [

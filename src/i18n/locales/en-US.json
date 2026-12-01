@@ -652,7 +652,8 @@
     "dspSection": "Audio Processing",
     "tempoPitch": "Speed & Pitch",
     "limiter": "Output Limiter",
-    "resampling": "Resampling"
+    "resampling": "Resampling",
+    "trial": "Trial"
   },
   "playlist": {
     "title": "Playlist",
@@ -884,7 +885,8 @@
       "softwareAnimations": "Transitions & Animations",
       "fullPlayer": "Player",
       "playerBackground": "Player Background",
-      "power": "Background Persistence"
+      "power": "Background Persistence",
+      "quickActions": "Quick Actions"
     },
     "about": {
       "checkUpdate": "Check for Updates",
@@ -2708,6 +2710,25 @@
         "disabled": "Background keep-alive disabled",
         "failed": "Operation failed, check notification permission and retry"
       }
+    },
+    "uiZoomAction": {
+      "label": "UI scale",
+      "description": "Adjust the overall UI scale for different screen densities."
+    },
+    "reloadAction": {
+      "label": "Reload interface",
+      "description": "Reload the WebView page so style or language changes apply immediately."
+    },
+    "devtoolsAction": {
+      "label": "Developer tools",
+      "description": "Open the built-in debug panel; only for troubleshooting."
+    },
+    "cutoutMode": {
+      "label": "Fullscreen / notch",
+      "description": "Whether the interface extends into the display cutout area.",
+      "default": "Follow system",
+      "shortEdges": "Extend to short edges",
+      "never": "Never extend"
     }
   },
   "collection": {

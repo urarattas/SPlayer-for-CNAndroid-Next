@@ -15,6 +15,18 @@ const appearanceCategory: SettingCategory = {
       id: "theme",
       items: [
         {
+          key: "cutoutMode",
+          type: "select",
+          platform: "android",
+          binding: { store: "settings", path: "appearance.cutoutMode" },
+          options: [
+            { value: "default", labelKey: "settings.cutoutMode.default" },
+            { value: "shortEdges", labelKey: "settings.cutoutMode.shortEdges" },
+            { value: "never", labelKey: "settings.cutoutMode.never" },
+          ],
+          defaultValue: "default",
+        },
+        {
           key: "themeMode",
           type: "select",
           binding: { store: "theme", path: "mode" },

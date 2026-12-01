@@ -1,4 +1,6 @@
 import type { PluginInfo, MarketPlugin, PluginGrant } from "@shared/types/plugin";
+import { isAndroid } from "@/services/bridge";
+import { waitForEmbeddedApiReady } from "@/utils/embeddedApi";
 
 /** 插件管理 Pinia store */
 export const usePluginsStore = defineStore("plugins", () => {
@@ -30,7 +32,15 @@ export const usePluginsStore = defineStore("plugins", () => {
    * @param waitForPluginId - 需要等待首次加载完成的插件标识
    */
   const load = async (waitForPluginId?: string): Promise<void> => {
-    list.value = await window.api.plugins.list(waitForPluginId);
+    try {
+      list.value = await window.api.plugins.list(waitForPluginId);
+    } catch (error) {
+      // Android 冷启动时内嵌 API 可能尚未就绪（apiFetch 会直接 reject）：
+      // 等它就绪后重试一次，否则插件列表会一直为空
+      if (!isAndroid) throw error;
+      await waitForEmbeddedApiReady().catch(() => false);
+      list.value = await window.api.plugins.list(waitForPluginId);
+    }
     loaded.value = true;
     if (!unsubscribe) {
       unsubscribe = window.api.plugins.onStatus((info) => {

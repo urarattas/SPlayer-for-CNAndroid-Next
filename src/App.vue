@@ -31,6 +31,15 @@ const unsubscribeOpenSettings = bridge.system.onOpenSettings(({ category, highli
 });
 onBeforeUnmount(() => unsubscribeOpenSettings());
 
+// 全面屏挖孔适配：设置变化时实时下发到窗口
+watch(
+  () => settingsStore.appearance.cutoutMode,
+  (mode) => {
+    void bridge.display.setCutoutMode(mode ?? "default");
+  },
+  { immediate: true },
+);
+
 // 启动局域网分享主机服务（如果已开启）
 initLanSyncHost();
 

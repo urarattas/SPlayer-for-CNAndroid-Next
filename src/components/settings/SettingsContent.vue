@@ -6,10 +6,14 @@ import { openExternal } from "@/utils/url";
 import { REPO_URL, REPO_NAME, APP_VERSION, IS_APPX } from "@/utils/config";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { filterSectionsByPlatform } from "@/settings/platformFilter";
+import { useQuickActions } from "@/settings/useQuickActions";
+import UiZoomDialog from "@/components/modals/UiZoomDialog.vue";
 
 const { initialCategory, initialHighlight, initialParentKeys, rememberCategory } =
   useSettingsDialog();
 const { useMobileLayout } = useResponsiveLayout();
+const dialog = useSettingsDialog();
+const { uiZoomOpen } = useQuickActions();
 
 // 同步后端配置
 useSettingsStore().syncSystem();
@@ -98,21 +102,20 @@ watch([initialCategory, initialHighlight], () => {
     class="relative flex h-full overflow-hidden rounded-xl"
     :class="{ 'flex-col': useMobileLayout }"
   >
-    <!-- 移动端遮罩层 -->
-    <Transition name="fade">
-      <div
-        v-if="useMobileLayout && showMobileMenu"
-        class="absolute inset-0 z-1 bg-black/40"
-        @click="showMobileMenu = false"
-      />
-    </Transition>
-    <!-- 左侧 -->
+    <!-- 移动端不再使用抽屉 + 蒙层：分类列表与内容各占整页，避免右侧留白 -->
+    <!-- 左侧（分类列表） -->
     <div
       v-show="!useMobileLayout || showMobileMenu"
       class="shrink-0 flex flex-col bg-surface-panel p-5"
-      :class="useMobileLayout ? 'absolute left-0 top-0 bottom-0 z-2 w-[280px] shadow-lg' : 'w-70'"
+      :class="useMobileLayout ? 'h-full w-full' : 'w-70'"
     >
       <div class="mb-5 px-1">
+        <div v-if="useMobileLayout" class="mb-2 -ml-1">
+          <SButton variant="text" size="small" @click="dialog.hide()">
+            <template #icon><IconLucideArrowLeft /></template>
+            {{ t("common.back") }}
+          </SButton>
+        </div>
         <h2 class="text-[22px] leading-tight font-bold mb-1">
           {{ t("settings.title") }}
         </h2>
@@ -183,5 +186,7 @@ watch([initialCategory, initialHighlight], () => {
         </template>
       </div>
     </div>
+    <!-- 界面缩放弹窗（原先挂在顶部齿轮菜单里） -->
+    <UiZoomDialog v-model:open="uiZoomOpen" />
   </div>
 </template>

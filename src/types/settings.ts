@@ -333,6 +333,8 @@ export interface PlayerSettings {
 
 /** 外观设置 */
 export interface AppearanceSettings {
+  /** 全面屏挖孔适配：default 跟随系统 / shortEdges 延伸到短边 / never 不延伸 */
+  cutoutMode: "default" | "shortEdges" | "never";
   /** 布局模式 */
   layoutMode: LayoutMode;
   /** 歌曲列表样式 */
