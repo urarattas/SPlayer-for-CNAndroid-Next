@@ -15,7 +15,9 @@ export interface ParsedAppVersion {
  * @returns 解析结果，无法识别时返回 null
  */
 export const parseAppVersion = (raw: string): ParsedAppVersion | null => {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:[.\-+]\w*\.?(\d+))?/.exec(raw.trim());
+  // 构建序号必须整段捕获：早期写法用 \w*\.?(\d+)，贪婪的 \w* 会把数字段吃掉只剩最后一位
+  // （1.2.1.26120203 被解析成 build=3），导致 nightly 的版本比较只比最后一位，误报「已是最新」
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:[.\-+](?:[A-Za-z][\w-]*\.)?(\d+))?/.exec(raw.trim());
   if (!match) return null;
   return {
     base: [Number(match[1]), Number(match[2]), Number(match[3])],

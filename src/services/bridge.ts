@@ -1870,14 +1870,33 @@ const pickAndroidReleaseAsset = (
   );
 };
 
+/** GitHub API 请求超时（毫秒）：国内网络访问 api.github.com 经常长时间挂起而非立刻失败 */
+const ANDROID_UPDATE_REQUEST_TIMEOUT_MS = 15_000;
+
 /** 拉取 Nightly Release 元数据 */
 const fetchAndroidNightlyRelease = async (): Promise<AndroidReleaseInfo> => {
-  const response = await fetch(
-    `https://api.github.com/repos/${ANDROID_UPDATE_REPO}/releases/tags/${ANDROID_UPDATE_TAG}`,
-    { headers: { Accept: "application/vnd.github+json" } },
-  );
-  if (!response.ok) throw new Error(`GitHub Release 请求失败：HTTP ${response.status}`);
-  return (await response.json()) as AndroidReleaseInfo;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ANDROID_UPDATE_REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${ANDROID_UPDATE_REPO}/releases/tags/${ANDROID_UPDATE_TAG}`,
+      { headers: { Accept: "application/vnd.github+json" }, signal: controller.signal },
+    );
+    if (!response.ok) {
+      // 403 多为未认证限流（60 次/小时），404 说明 nightly 发布尚未创建
+      if (response.status === 403) throw new Error("GitHub API 限流（403），请稍后再试");
+      if (response.status === 404) throw new Error("尚未发布 nightly 版本（404）");
+      throw new Error(`GitHub Release 请求失败：HTTP ${response.status}`);
+    }
+    return (await response.json()) as AndroidReleaseInfo;
+  } catch (error) {
+    if ((error as Error | undefined)?.name === "AbortError") {
+      throw new Error("检查更新超时，请检查网络后重试");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 /** 绑定一次下载进度监听（插件事件只注册一次） */
@@ -1904,7 +1923,15 @@ const checkAndroidUpdate = async (manual: boolean): Promise<UpdateState> => {
     const asset = picked?.asset ?? null;
     const remoteVersion = picked?.version ?? null;
     if (!asset || !remoteVersion) {
-      return publishAndroidUpdate({ phase: "upToDate", meta: null }, "upToDate", manual);
+      // 发布存在却挑不出安装包（资产被清理/命名不合规）：必须报错而不是谎报「已是最新」
+      return publishAndroidUpdate(
+        {
+          phase: "error",
+          error: { source: "check", message: "nightly 发布中没有可用的安装包" },
+        },
+        "error",
+        manual,
+      );
     }
     if (compareAppVersion(remoteVersion, build.versionName) <= 0) {
       return publishAndroidUpdate({ phase: "upToDate", meta: null }, "upToDate", manual);
