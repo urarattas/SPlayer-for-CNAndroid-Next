@@ -24,6 +24,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
@@ -231,6 +232,9 @@ class PlaybackManager private constructor(
   /** 延迟歌曲缓存下载的调度句柄，切歌时取消。 */
   private var pendingSongCacheRunnable: Runnable? = null
 
+  /** 正在执行的歌曲缓存下载 key，切歌时据此中断已发起的传输。 */
+  private var runningSongCacheKey: String? = null
+
   @Volatile
   private var songCacheEnabled = false
 
@@ -393,6 +397,9 @@ class PlaybackManager private constructor(
     object : Runnable {
       override fun run() {
         val p = player
+        if (p != null && p.playWhenReady && p.currentMediaItem != null) {
+          guardPlaybackProgress(p)
+        }
         if (p != null && p.isPlaying) {
           emitProgressChanged()
         }
@@ -403,58 +410,108 @@ class PlaybackManager private constructor(
     }
 
   /**
-   * BUFFERING 看门狗：涓流/半死连接下 ExoPlayer 永不报错会永久缓冲，这里限时兜底。
-   * 超时先重建播放器管道（不断流时最有效的自救），仍无恢复则上抛 error 走既有恢复链。
+   * 播放进度守卫。
+   *
+   * 不能按 playbackState 判停滞：ExoPlayer 存在「加载控制认为缓冲区已满、采样队列却不足
+   * 500ms」的死锁态，此时播放器在 READY / BUFFERING 之间高频抖动，位置与缓冲都不再前进，
+   * 也永远不会抛错。状态驱动的看门狗会被抖动反复重置，只能按「播放位置是否推进」判定。
+   *
+   * 同时在缓冲水位过低时主动停掉全部次要下载（整曲预取 / 离线缓存 / 下一曲预载），
+   * 把带宽让给播放流；水位恢复后再允许后台任务继续。
    */
-  private var bufferingRecoveries = 0
-  private val bufferingWatchdogRunnable =
-    object : Runnable {
-      override fun run() {
-        val p = player
-        if (p == null || p.playbackState != Player.STATE_BUFFERING) return
-        if (bufferingRecoveries >= BUFFERING_MAX_RECOVERIES) {
-          cancelBufferingWatchdog()
-          Log.w(TAG, "buffering watchdog exhausted, emit error")
-          emitError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, "buffering timeout")
-          updateNotification()
-          return
-        }
-        if (urlResolver.isTrialSource(currentSource)) {
-          cancelBufferingWatchdog()
-          Log.w(TAG, "buffering watchdog: trial source, skip instead of retry")
-          if (!handleAutoAdvanceOnEnded()) emitError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, "trial stalled")
-          updateNotification()
-          return
-        }
-        bufferingRecoveries++
-        Log.w(
-          TAG,
-          "buffering watchdog timeout, re-prepare attempt=$bufferingRecoveries " +
-            "pos=${player?.currentPosition ?: -1} src=${currentSource.take(48)}",
-        )
-        // 自救前先清场：整曲下载 / 离线缓存下载的连接会与重建后的播放流继续抢占
-        cancelPromotion()
-        AudioCacheProvider.cancelFullDownload()
-        cancelSongCacheDownload()
-        try {
-          p.prepare()
-          p.play()
-        } catch (e: Exception) {
-          Log.w(TAG, "buffering watchdog re-prepare failed", e)
-        }
-        updateNotification()
-        emitPlaybackState(true)
-        playbackHandler.postDelayed(this, BUFFERING_WATCHDOG_TIMEOUT_MS)
-      }
-    }
+  private var stallAnchorPosition = -1L
+  private var stallAnchorAt = 0L
+  private var stallRecoveries = 0
 
-  private fun startBufferingWatchdog() {
-    playbackHandler.removeCallbacks(bufferingWatchdogRunnable)
-    playbackHandler.postDelayed(bufferingWatchdogRunnable, BUFFERING_WATCHDOG_TIMEOUT_MS)
+  /** 低水位期间已停掉次要下载：避免每 250ms 重复取消 */
+  private var backgroundTransfersSuspended = false
+
+  /** 次要下载静默期截止时间（elapsedRealtime） */
+  private var backgroundResumeAt = 0L
+
+  /** 重置进度守卫（切歌 / 停止 / 重新装载时调用） */
+  private fun resetProgressGuard() {
+    stallAnchorPosition = -1L
+    stallAnchorAt = 0L
+    stallRecoveries = 0
+    backgroundTransfersSuspended = false
+    backgroundResumeAt = 0L
   }
 
-  private fun cancelBufferingWatchdog() {
-    playbackHandler.removeCallbacks(bufferingWatchdogRunnable)
+  private fun suspendBackgroundTransfers() {
+    if (backgroundTransfersSuspended) return
+    backgroundTransfersSuspended = true
+    backgroundResumeAt = SystemClock.elapsedRealtime() + BACKGROUND_RESUME_QUIET_MS
+    Log.w(TAG, "low buffer: suspend background transfers")
+    cancelPromotion()
+    AudioCacheProvider.cancelAllPrefetch()
+    AudioCacheProvider.cancelFullDownload()
+    cancelSongCacheDownload()
+    releaseNextTrackPreload()
+  }
+
+  private fun resumeBackgroundTransfers() {
+    if (!backgroundTransfersSuspended) return
+    if (SystemClock.elapsedRealtime() < backgroundResumeAt) return
+    backgroundTransfersSuspended = false
+    Log.i(TAG, "buffer recovered: resume background transfers")
+    prefetchUpcomingUrls()
+  }
+
+  private fun guardPlaybackProgress(p: Player) {
+    val now = SystemClock.elapsedRealtime()
+    val position = p.currentPosition
+    val bufferMs = max(0L, p.bufferedPosition - position)
+    if (position != stallAnchorPosition) {
+      stallAnchorPosition = position
+      stallAnchorAt = now
+      stallRecoveries = 0
+    }
+    if (stallAnchorAt == 0L) stallAnchorAt = now
+    // 水位够用时恢复后台下载；不足 5s 时立刻停掉，先把播放救活
+    if (bufferMs >= BUFFER_RESUME_THRESHOLD_MS) {
+      resumeBackgroundTransfers()
+    } else if (bufferMs <= BUFFER_SUSPEND_THRESHOLD_MS) {
+      suspendBackgroundTransfers()
+    }
+    if (now - stallAnchorAt < STALL_RECOVER_TIMEOUT_MS) return
+    stallAnchorAt = now
+    stallRecoveries++
+    Log.w(TAG, "playback stalled at pos=$position for ${STALL_RECOVER_TIMEOUT_MS}ms attempt=$stallRecoveries")
+    if (urlResolver.isTrialSource(currentSource)) {
+      Log.w(TAG, "stalled trial source, skip instead of retry")
+      if (!handleAutoAdvanceOnEnded()) emitError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, "trial stalled")
+      updateNotification()
+      return
+    }
+    if (stallRecoveries > STALL_MAX_LOCAL_RECOVERIES) {
+      Log.w(TAG, "stall recovery exhausted, skip to next")
+      updateNotification()
+      if (!handleAutoAdvanceOnEnded()) emitError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, "playback stalled")
+      return
+    }
+    if (currentSource.isEmpty()) {
+      // 没有可重建的音源（如队列项尚未解析）：直接交给自动跳曲
+      updateNotification()
+      if (!handleAutoAdvanceOnEnded()) emitError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, "playback stalled")
+      return
+    }
+    // 就地重建播放链：清掉可能卡死的加载状态与半死连接，再从原位置续播
+    suspendBackgroundTransfers()
+    try {
+      p.setMediaItem(buildMediaItem(currentSource, currentMetadata))
+      p.prepare()
+      if (position > 0) {
+        p.seekTo(position)
+        beginPendingSeek(position)
+      }
+      p.play()
+    } catch (e: Exception) {
+      Log.w(TAG, "stall rebuild failed", e)
+    }
+    updateNotification()
+    emitPlaybackState(true)
+    emitProgressChanged()
   }
 
   init {
@@ -480,11 +537,20 @@ class PlaybackManager private constructor(
     private const val PROMOTE_AFTER_MS = 10_000L
     private const val NATIVE_ERROR_RECOVERY_MAX_ATTEMPTS = 2
 
-    /** 连续 BUFFERING 超过此时长视为 stall，先轻量重建播放器管道自救。 */
-    private const val BUFFERING_WATCHDOG_TIMEOUT_MS = 20_000L
+    /** 播放位置连续停止推进超过此时长判定为停滞：远大于传输层 15s 读超时，避免抢在错误上报前动手。 */
+    private const val STALL_RECOVER_TIMEOUT_MS = 20_000L
 
-    /** 看门狗连续自救上限；耗尽后上抛 error，由前端复位加载态并提示。 */
-    private const val BUFFERING_MAX_RECOVERIES = 2
+    /** 停滞时就地重建播放链的次数上限；超过则上抛 error 并交给自动跳曲。 */
+    private const val STALL_MAX_LOCAL_RECOVERIES = 2
+
+    /** 缓冲水位低于此值（毫秒）时停掉全部次要下载，把带宽让给播放流。 */
+    private const val BUFFER_SUSPEND_THRESHOLD_MS = 5_000L
+
+    /** 缓冲水位恢复到此时（毫秒）才重新放行次要下载，避免反复起停。 */
+    private const val BUFFER_RESUME_THRESHOLD_MS = 20_000L
+
+    /** 停掉次要下载后的最短静默期：预取一恢复就抢走带宽会让水位反复跌破阈值。 */
+    private const val BACKGROUND_RESUME_QUIET_MS = 8_000L
 
     /** 预加载下一曲开头的时长（微秒；PreloadStatus 参数单位为 us）。 */
     private const val PRELOAD_RANGE_US = 10_000_000L
@@ -691,6 +757,8 @@ class PlaybackManager private constructor(
     clearPendingSeek()
     updateLastKnownPosition(0L)
     stopProgressUpdates()
+    resetProgressGuard()
+    AudioCacheProvider.setPlayingCacheKey(null)
     emitPlaybackState(true)
     return buildState()
   }
@@ -1381,21 +1449,19 @@ class PlaybackManager private constructor(
         override fun onPlaybackStateChanged(playbackState: Int) {
           if (playbackState == Player.STATE_ENDED) {
             stopProgressUpdates()
-            cancelBufferingWatchdog()
+            resetProgressGuard()
             // 注意：handleAutoAdvanceOnEnded 如果返回了 true，意味着 Java 层已经发起了自动下一曲的解析或切换
             if (!handleAutoAdvanceOnEnded()) {
               emitEnded()
             }
           } else if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) {
             startProgressUpdates()
+            // READY 与 BUFFERING 会在死锁态高频抖动，这里既不看门狗计时也不清零自救计数：
+            // 恢复判定统一交给 guardPlaybackProgress 按播放位置推进判断
             if (playbackState == Player.STATE_READY) {
-              bufferingRecoveries = 0
-              cancelBufferingWatchdog()
               calibrateDurationFromPlayer()
               // seek 收敛期间摘下的下一曲预载在缓冲补齐后重建（内部按 URL 判重，无变化即返回）
               scheduleNextTrackPreload()
-            } else {
-              startBufferingWatchdog()
             }
           }
           updateNotification()
@@ -1727,8 +1793,12 @@ class PlaybackManager private constructor(
   }
 
   private fun prefetchUpcomingUrls() {
+    // 缓冲水位过低时后台预取会直接吃掉播放流带宽，暂停到水位恢复
+    if (backgroundTransfersSuspended) return
     val resolvedUrls = playbackQueue.peekUpcomingResolvedUrls(2)
     for (url in resolvedUrls) {
+      // 队列回绕（单曲队列 / 最后一首）会给出当前曲 URL，预取它只会与播放流抢同一条连接
+      if (url == currentSource) continue
       AudioCacheProvider.prefetchUrl(appContext, url)
     }
 
@@ -1752,9 +1822,11 @@ class PlaybackManager private constructor(
    */
   private fun scheduleNextTrackPreload() {
     val manager = preloadManager ?: return
+    if (backgroundTransfersSuspended) return
     val next = playbackQueue.peekUpcomingTracks(1).firstOrNull { it.playable() }
     val nextUrl = next?.url
-    if (nextUrl != null && nextUrl == preloadedNextUrl) return
+    // 队列回绕会拿到当前曲：用预载管理器再读一遍正在播放的 URL 会与播放流抢同一条链路
+    if (nextUrl != null && (nextUrl == preloadedNextUrl || nextUrl == currentSource)) return
     preloadedNextItem?.let { manager.remove(it) }
     preloadedNextItem = null
     preloadedNextUrl = nextUrl
@@ -1788,8 +1860,7 @@ class PlaybackManager private constructor(
     if (track == null || !track.playable()) return
     resolveTokenCounter.incrementAndGet()
     fmRefillGuard = false
-    bufferingRecoveries = 0
-    cancelBufferingWatchdog()
+    resetProgressGuard()
     stuckRebuildDone = false
     nativeRecoverySongId = 0L
     nativeRecoveryAttempts = 0
@@ -1798,12 +1869,6 @@ class PlaybackManager private constructor(
     urlExpireRetriedSongId = 0L
 
     val metadata = trackToMetadata(track)
-    // 告知缓存层当前播放的 key：播放期间不再对同一首歌发起整曲预取
-    AudioCacheProvider.setPlayingCacheKey(
-      track.url?.let { u ->
-        runCatching { AudioCacheProvider.resolveCacheKey(android.net.Uri.parse(u)) }.getOrNull()
-      },
-    )
     startTrackFromState(track.url, metadata, track.liked, true, autoPlay = false)
     if (positionMs > 0) restoreSeekAfterStart(positionMs)
     loadCoverBitmapAsync(metadata.coverUrl)
@@ -1833,9 +1898,8 @@ class PlaybackManager private constructor(
     if (track == null || !track.playable()) return
     resolveTokenCounter.incrementAndGet()
     fmRefillGuard = false
-    // 新曲开播：旧缓冲计数与僵死自救标记作废，看门狗由后续 READY/BUFFERING 状态重建
-    bufferingRecoveries = 0
-    cancelBufferingWatchdog()
+    // 新曲开播：旧进度守卫与僵死自救标记作废
+    resetProgressGuard()
     stuckRebuildDone = false
     nativeRecoverySongId = 0L
     nativeRecoveryAttempts = 0
@@ -2008,19 +2072,33 @@ class PlaybackManager private constructor(
           return@Runnable
         }
         Log.d(TAG, "song cache download start songId=$songId")
+        runningSongCacheKey = cacheKey
         songCacheExecutor.execute {
-          SongCacheFetcher.download(appContext, cacheKey, url)
+          try {
+            SongCacheFetcher.download(appContext, cacheKey, url)
+          } finally {
+            if (runningSongCacheKey == cacheKey) runningSongCacheKey = null
+          }
         }
       }
     pendingSongCacheRunnable = r
     playbackHandler.postDelayed(r, SONG_CACHE_DOWNLOAD_DELAY_MS)
   }
 
+  /**
+   * 取消歌曲缓存下载：既摘掉待执行任务，也中断已经跑起来的传输。
+   * 只摘定时器会让上一首的整曲下载继续与新播放流抢带宽。
+   */
   private fun cancelSongCacheDownload() {
     val r = pendingSongCacheRunnable
     if (r != null) {
       playbackHandler.removeCallbacks(r)
       pendingSongCacheRunnable = null
+    }
+    val running = runningSongCacheKey
+    if (running != null) {
+      runningSongCacheKey = null
+      SongCacheFetcher.cancel(running)
     }
   }
 
@@ -2310,6 +2388,12 @@ class PlaybackManager private constructor(
     currentSource = source ?: ""
     currentMetadata = metadata?.copy() ?: TrackMetadata()
     liked = likedState
+    // 告知缓存层当前播放的 key：播放期间不再对同一首歌发起整曲预取 / 离线缓存下载
+    AudioCacheProvider.setPlayingCacheKey(
+      source?.let { u ->
+        runCatching { AudioCacheProvider.resolveCacheKey(Uri.parse(u)) }.getOrNull()
+      },
+    )
     clearPendingSeek()
     updateLastKnownPosition(0L)
     durationCalibratedForSource = ""

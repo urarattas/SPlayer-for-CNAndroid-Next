@@ -349,6 +349,8 @@ const loadTrack = async (track: Track | null, context?: PlaybackContext): Promis
   }
   const myToken = ++trackToken;
   loadToken++;
+  // 用户主动切歌：作废可能仍挂着的冷启动恢复重试，避免它把新曲再装载一次
+  restoreRetryToken++;
   const status = useStatusStore();
   // 乐观更新
   const media = useMediaStore();
@@ -1295,20 +1297,36 @@ export const initPlayer = async (): Promise<void> => {
   }
 };
 
+/** 冷启动恢复兜底令牌：新的恢复或手动切歌会作废尚未执行的重试 */
+let restoreRetryToken = 0;
+
+/**
+ * 冷启动恢复重试前的最小等待（毫秒）
+ *
+ * playIndex 只是「已受理」，原生解析音源与首帧解码都需要时间。过早重试会再发一次
+ * playIndex，把刚建立的播放链（解析、缓冲、AudioTrack）整体拆掉重建，
+ * 第一首因此长期卡在「暂停→再试」。
+ */
+const RESTORE_RETRY_GRACE_MS = 4000;
+
 /**
  * Android 冷启动兜底重试
  *
  * 原生解析音源依赖内嵌 Node 服务，冷启动时服务可能尚未监听端口，首次恢复会失败
- * （表现为有歌但不出声，手动切上一首/下一首又能播）。等服务就绪后若仍在停着就重试一次。
+ * （表现为有歌但不出声，手动切上一首/下一首又能播）。等服务就绪且首轮恢复确实失败后才重试一次。
  * @param index - 队列索引
  * @param position - 恢复进度（毫秒）
  */
 const retryRestoreWhenApiReady = (index: number, position: number): void => {
+  const token = ++restoreRetryToken;
   void (async () => {
     const ready = await waitForEmbeddedApiReady().catch(() => false);
     if (!ready) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, RESTORE_RETRY_GRACE_MS));
+    if (token !== restoreRetryToken) return;
     const status = useStatusStore();
-    if (status.state === "playing" || status.trackLoading) return;
+    // 已在播 / 仍在加载 / 进度已推进：首轮恢复有效，再发一次只会把播放链重建一次
+    if (status.state === "playing" || status.trackLoading || status.position > 0) return;
     if (!useMediaStore().track) return;
     try {
       await mediaSessionManager.syncAndroidPlaybackContext();
