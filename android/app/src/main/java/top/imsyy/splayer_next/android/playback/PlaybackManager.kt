@@ -1069,17 +1069,24 @@ class PlaybackManager private constructor(
     if (!level.isNullOrEmpty()) {
       songLevel = level
     }
-    urlResolver.updateContext(
-      apiBaseUrl,
-      cookie,
-      songLevel,
-      rawLevel,
-      disableAiAudio,
-      playSongDemo,
-      songCacheEnabledState,
-      pluginSourcesState,
-      preferPluginSourceState,
-    )
+    val contextChanged =
+      urlResolver.updateContext(
+        apiBaseUrl,
+        cookie,
+        songLevel,
+        rawLevel,
+        disableAiAudio,
+        playSongDemo,
+        songCacheEnabledState,
+        pluginSourcesState,
+        preferPluginSourceState,
+      )
+    // 解析上下文变了（音质 / cookie / 插件可用性）：预取写回的直链与下一曲预载一并作废，
+    // 否则起播仍会复用按旧上下文解析的地址，插件优先等设置就失效了
+    if (contextChanged) {
+      playbackQueue.invalidateUpcomingUrls()
+      releaseNextTrackPreload()
+    }
     prefetchUpcomingUrls()
   }
 

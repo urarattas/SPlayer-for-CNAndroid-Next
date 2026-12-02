@@ -174,4 +174,24 @@ class PlaybackQueueTest {
     )
     assertEquals(setOf(1L, 3L), queue.songIdSnapshot())
   }
+
+  @Test
+  fun `invalidateUpcomingUrls keeps current and past track urls`() {
+    val queue = PlaybackQueue()
+    queue.replace(
+      listOf(
+        track(1, 0, url = "https://a"),
+        track(2, 1, url = "https://b"),
+        track(3, 2, url = "https://c"),
+      ),
+      1,
+      PlaybackQueue.RepeatMode.OFF,
+      false,
+    )
+    queue.invalidateUpcomingUrls()
+    // 当前正在播放的直链必须保留，否则解析上下文变化会打断播放；后续曲目重新解析
+    assertEquals("https://a", queue.trackAt(0)?.url)
+    assertEquals("https://b", queue.trackAt(1)?.url)
+    assertNull(queue.trackAt(2)?.url)
+  }
 }

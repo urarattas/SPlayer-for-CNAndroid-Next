@@ -286,6 +286,18 @@ class PlaybackQueue {
     return out
   }
 
+  /**
+   * 作废当前曲目之后已解析的 URL（解析上下文变化时调用）。
+   * 预取写回的直链会被起播直接复用，音质 / cookie / 插件可用性一变就必须重新解析。
+   */
+  @Synchronized
+  fun invalidateUpcomingUrls() {
+    if (currentIndex < 0) return
+    for (i in currentIndex + 1 until tracks.size) {
+      tracks[i].url = null
+    }
+  }
+
   /** 用 songId 在队列里查找 Track 的当前 URL；找不到 / 未解析返 null。 */
   @Synchronized
   fun findUrlBySongId(songId: Long): String? {

@@ -257,6 +257,11 @@ class PlaybackUrlResolver(
   @Volatile
   private var pluginSources: Map<String, List<String>> = emptyMap()
 
+  /**
+   * 应用最新解析上下文并清空受影响的缓存。
+   *
+   * @return 上下文是否发生变化（调用方据此作废队列里已写回的直链）
+   */
   @Synchronized
   fun updateContext(
     baseUrl: String?,
@@ -268,7 +273,7 @@ class PlaybackUrlResolver(
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
     preferPluginSourceState: Boolean,
-  ) {
+  ): Boolean {
     val newBaseUrl = baseUrl?.trim() ?: ""
     val newCookie = cookieValue?.trim() ?: ""
     val newLevel = normalizeLevel(if (!level.isNullOrEmpty()) level else this.songLevel, disableAiAudioState)
@@ -307,6 +312,7 @@ class PlaybackUrlResolver(
         downloadCache.clear()
       }
     }
+    return contextChanged
   }
 
   fun clear(songId: Long) {
@@ -441,8 +447,14 @@ class PlaybackUrlResolver(
   /**
    * 解析 track 的播放 URL，链序对齐 JS audioSource.resolveTrackSource：
    * url 就绪 → local → 歌曲缓存 → netease 官方（trial 捕获）→ 插件 → trial。
+   *
+   * @param allowFallback 插件优先开启时，官方 / 试听兜底直链能否作为解析结果返回。
+   *   预取（写回队列）必须传 false：兜底直链一旦写回，起播就直接复用它，插件优先设置形同虚设。
    */
-  fun resolveTrack(track: PlaybackQueue.Track?): String? {
+  fun resolveTrack(
+    track: PlaybackQueue.Track?,
+    allowFallback: Boolean = true,
+  ): String? {
     if (track == null) return null
     if (!track.url.isNullOrEmpty()) return track.url
     if (track.source == "local") return track.path
@@ -453,13 +465,17 @@ class PlaybackUrlResolver(
       resolveByPlugin(track, pluginSource)?.let { return it }
     }
     if (track.source == "netease" && track.songId > 0) {
+      // 插件优先且该来源确有可用插件时，官方 / 试听直链只是兜底，不满足「优先使用插件音源」
+      val fallbackAllowed =
+        allowFallback || !preferPluginSource || pluginSource == null || pluginSources[pluginSource].isNullOrEmpty()
       val outcome = resolveSyncInternal(track.songId)
       if (outcome.resolvedUrl != null) {
         trialUrls.remove(outcome.resolvedUrl)
-        return outcome.resolvedUrl
+        return if (fallbackAllowed) outcome.resolvedUrl else null
       }
       resolveByPlugin(track, pluginSource)?.let { return it }
       if (outcome.trialUrl != null && playSongDemo) {
+        if (!fallbackAllowed) return null
         // 试听直链单独记账：播放层据此跳过「重试同一段」的死循环
         trialUrls[outcome.trialUrl] = true
         return outcome.trialUrl
@@ -810,6 +826,9 @@ class PlaybackUrlResolver(
   /**
    * 后台解析 track.url，成功同步写回队列。
    *
+   * <p>写回的是起播时直接复用的权威直链，因此这里只接受「按当前设置应有的音源」：
+   * 插件优先时官方兜底直链不写回，否则起播会跳过插件。
+   *
    * @param onResolved 解析完成回调（运行在池线程，需自行 post 到主线程）
    */
   fun prefetchAsync(
@@ -829,7 +848,7 @@ class PlaybackUrlResolver(
     val flagRef = flag!!
     executor.submit {
       try {
-        val url = resolveTrack(track)
+        val url = resolveTrack(track, allowFallback = false)
         if (url != null) {
           track.url = url
           queue?.updateTrackUrl(track, url)
