@@ -56,6 +56,11 @@ android {
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
             minifyEnabled false
+            // 调试包复用正式签名：容器/CI 环境常无法生成默认 debug keystore（~/.android 不可写），
+            // 复用仓库密钥即可正常出包，且与正式包 applicationId 不同、可共存
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
         release {
             minifyEnabled false
