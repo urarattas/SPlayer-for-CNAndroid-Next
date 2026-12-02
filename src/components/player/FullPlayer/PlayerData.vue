@@ -135,6 +135,10 @@ const playbackSourceTarget = computed<ResourceNavigationTarget | null>(() => {
   };
 });
 const playbackSourceText = computed(() => playbackSourceTarget.value?.name ?? "");
+/** 合并行里的播放来源：simple 模式或设置关闭时留空，让专辑独占这一行 */
+const mergedSourceText = computed(() =>
+  !props.simple && settings.player.showPlaybackSource ? playbackSourceText.value : "",
+);
 const isPlaybackSourceLinkable = computed(() =>
   playbackSourceTarget.value ? canNavigateToResource(playbackSourceTarget.value) : false,
 );
@@ -164,7 +168,12 @@ defineExpose({ getHeroTitleRect, getHeroArtistRect });
   <div
     v-if="displayTrack"
     class="w-full flex flex-col gap-[0.5em] overflow-hidden px-2"
-    style="font-size: clamp(12px, calc(14 / 1080 * var(--page-zoom-100vh, 100vh)), 16px)"
+    style="
+      font-size: var(
+        --song-data-font,
+        clamp(12px, calc(14 / 1080 * var(--page-zoom-100vh, 100vh)), 16px)
+      );
+    "
     :class="alignItems"
   >
     <!-- 标题。song-data-hero-row 标记竖屏 Hero 转场真正飞行的两行（标题 / 歌手）：
@@ -264,29 +273,28 @@ defineExpose({ getHeroTitleRect, getHeroArtistRect });
         <span v-else class="opacity-50">{{ t("playlist.unknownArtist") }}</span>
       </span>
     </div>
-    <!-- 专辑 -->
-    <div v-if="albumText" class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
-      <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
-      <span
-        class="truncate"
-        :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
-        @click="goToResource(albumTarget)"
-      >
-        {{ albumText }}
-      </span>
-    </div>
-    <!-- 播放来源 -->
+    <!-- 专辑 · 播放来源：合并成一行，信息多时不再额外占一整行把标题顶到封面上 -->
     <div
-      v-if="!simple && settings.player.showPlaybackSource && playbackSourceText"
+      v-if="albumText || mergedSourceText"
       class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60"
     >
-      <IconLucideLink2 class="shrink-0 translate-y-px text-cover/40" />
-      <span
-        class="truncate"
-        :class="isPlaybackSourceLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
-        @click="goToResource(playbackSourceTarget)"
-      >
-        {{ playbackSourceText }}
+      <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
+      <span class="truncate">
+        <span
+          v-if="albumText"
+          :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
+          @click="goToResource(albumTarget)"
+        >
+          {{ albumText }}
+        </span>
+        <span v-if="albumText && mergedSourceText" class="mx-1 opacity-50">·</span>
+        <span
+          v-if="mergedSourceText"
+          :class="isPlaybackSourceLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
+          @click="goToResource(playbackSourceTarget)"
+        >
+          {{ mergedSourceText }}
+        </span>
       </span>
     </div>
   </div>

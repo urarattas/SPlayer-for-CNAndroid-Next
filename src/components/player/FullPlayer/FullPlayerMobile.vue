@@ -76,6 +76,8 @@ const {
 
 const mobileStart = ref<HTMLElement | null>(null);
 const infoCoverRef = ref<HTMLElement | null>(null);
+/** 信息块容器：测量信息行是否已经把标题顶到封面上 */
+const infoSongDataRef = ref<HTMLElement | null>(null);
 /** PlayerData 实例：Hero 文案层取「标题顶 → 歌手底」并集矩形用 */
 const infoPlayerDataRef = ref<InstanceType<typeof PlayerData> | null>(null);
 const lyricCoverRef = ref<HTMLElement | null>(null);
@@ -198,6 +200,82 @@ const isPhonePortraitLyricOpen = computed(
 );
 const heroTransitionActive = ref(false);
 const heroTransitionDirection = ref<"open" | "close">("open");
+
+/** 信息块与封面之间的最小安全间距：低于此值说明信息行已经把标题顶到封面上 */
+const INFO_COMPACT_MIN_GAP_PX = 6;
+/**
+ * 退出紧凑排版所需的富余量
+ *
+ * 紧凑排版本身会让「可用高度」变多、「需要高度」变少（封面略缩 + 字号行距收紧），
+ * 若用窄阈值回退，会在临界点反复切换。只有富余量远大于紧凑排版省下的空间时才回退。
+ */
+const INFO_COMPACT_RELAX_SLACK_PX = 84;
+
+/** 信息过多时启用紧凑排版（行距/字号收紧 + 封面略缩） */
+const infoCompact = ref(false);
+
+/**
+ * 测量信息块顶部与封面底部的实际间距，决定是否启用紧凑排版
+ *
+ * 竖屏信息区是绝对定位、底边固定的容器，行数越多只会向上生长；注释、专辑、
+ * 播放来源都是可选项，所以不能按固定行数判断，只能量真实间距。
+ */
+const measureInfoCompact = (): void => {
+  const data = infoSongDataRef.value;
+  const cover = infoCoverRef.value;
+  if (!data || !cover) return;
+  if (isPhoneLandscape.value || isPadPortrait.value) {
+    infoCompact.value = false;
+    data.style.removeProperty("--song-data-max-height");
+    return;
+  }
+  // Hero 转场期间标题/封面由浮层接管，量到的 rect 不可信
+  if (heroTransitionActive.value) return;
+  const dataRect = data.getBoundingClientRect();
+  const coverRect = cover.getBoundingClientRect();
+  // 信息块底边由「绝对定位 + 固定 bottom」决定，不随紧凑排版变化，可作为可用高度的锚点
+  const available = Math.floor(dataRect.bottom - coverRect.bottom - INFO_COMPACT_MIN_GAP_PX);
+  // scrollHeight 不受截断影响：截断后仍能拿到真实内容高度，避免「截断→判定放得下→取消截断」抖动
+  const needed = Math.ceil(data.scrollHeight);
+  if (!infoCompact.value) {
+    if (needed > available) infoCompact.value = true;
+  } else if (available - needed > INFO_COMPACT_RELAX_SLACK_PX) {
+    infoCompact.value = false;
+  }
+  // 兜底：即便紧凑排版仍放不下，就把信息块按可用高度截断，
+  // 保证标题永远停在封面下方（标题是首行不会被裁，多出来的次要行被裁掉）
+  if (needed > available && available > 0) {
+    data.style.setProperty("--song-data-max-height", `${available}px`);
+  } else {
+    data.style.removeProperty("--song-data-max-height");
+  }
+};
+
+/** 在 DOM 更新后补测一次 */
+const scheduleInfoCompactMeasure = (): void => {
+  void nextTick(measureInfoCompact);
+};
+
+// ResizeObserver 在布局完成后回调，比 window.resize 更可靠（切歌、行数变化、视口变化都会触发）
+useResizeObserver(mobileStart, scheduleInfoCompactMeasure);
+useResizeObserver(infoSongDataRef, scheduleInfoCompactMeasure);
+useEventListener(window, "resize", scheduleInfoCompactMeasure);
+
+watch(
+  () => [
+    media.track?.id,
+    media.track?.comment,
+    media.track?.album?.name,
+    settings.player.showPlaybackSource,
+    height.value,
+  ],
+  scheduleInfoCompactMeasure,
+);
+watch(heroTransitionActive, (active) => {
+  if (!active) scheduleInfoCompactMeasure();
+});
+
+onMounted(scheduleInfoCompactMeasure);
 /** Hero 文案层当前状态：info = 信息页大标题居中，lyric = 歌词页小标题左对齐 */
 const heroSongState = ref<"info" | "lyric">("lyric");
 const heroCoverStyle = ref<CSSProperties>({});
@@ -1459,7 +1537,7 @@ watch(
         'lyric-hero-close': heroTransitionActive && heroTransitionDirection === 'close',
       }"
     >
-      <div class="mobile-page info-page">
+      <div class="mobile-page info-page" :class="{ 'info-compact': infoCompact }">
         <div class="cover-region">
           <div ref="infoCoverRef" class="cover-shell">
             <PlayerCover />
@@ -1745,32 +1823,34 @@ watch(
           </SButton>
         </div>
 
-        <button
-          v-if="hasLyric"
-          class="lyric-entry-bottom lyric-floating-back lyric-page-toggle"
-          type="button"
-          :aria-label="lyricPageToggleAction === 'close' ? '返回封面页' : '打开歌词页'"
-          @pointerdown.stop
-          @click.stop="lyricPageToggleAction === 'close' ? closeLyricPage() : openLyricPage()"
-        >
-          <IconLucideListMusic v-if="lyricPageToggleAction === 'close'" :size="18" />
-          <IconLucideTextQuote v-else :size="18" />
-          <span>{{ lyricPageToggleAction === "close" ? "封面" : "歌词" }}</span>
-        </button>
-
-        <button
-          v-if="!fmMode"
-          class="mobile-queue-trigger"
-          :class="{ open: status.fullQueueOpen }"
-          type="button"
-          aria-label="播放列表"
-          @click.stop="status.fullQueueOpen = !status.fullQueueOpen"
-        >
-          <IconLucideListMusic :size="20" />
-          <span v-if="queueLength > 0" class="landscape-queue-badge">
-            {{ landscapeQueueBadgeText }}
-          </span>
-        </button>
+        <!-- 操作行：歌词胶囊与队列按钮同处一行左右对齐，避免浮动按钮压住居中的播放控制 -->
+        <div class="bottom-action-row">
+          <button
+            v-if="hasLyric"
+            class="lyric-entry-bottom lyric-floating-back lyric-page-toggle"
+            type="button"
+            :aria-label="lyricPageToggleAction === 'close' ? '返回封面页' : '打开歌词页'"
+            @pointerdown.stop
+            @click.stop="lyricPageToggleAction === 'close' ? closeLyricPage() : openLyricPage()"
+          >
+            <IconLucideListMusic v-if="lyricPageToggleAction === 'close'" :size="18" />
+            <IconLucideTextQuote v-else :size="18" />
+            <span>{{ lyricPageToggleAction === "close" ? "封面" : "歌词" }}</span>
+          </button>
+          <button
+            v-if="!fmMode"
+            class="mobile-queue-trigger"
+            :class="{ open: status.fullQueueOpen }"
+            type="button"
+            aria-label="播放列表"
+            @click.stop="status.fullQueueOpen = !status.fullQueueOpen"
+          >
+            <IconLucideListMusic :size="20" />
+            <span v-if="queueLength > 0" class="landscape-queue-badge">
+              {{ landscapeQueueBadgeText }}
+            </span>
+          </button>
+        </div>
       </div>
     </Transition>
 
@@ -1962,6 +2042,31 @@ watch(
   width: 100%;
   margin-bottom: 24px;
   pointer-events: auto;
+}
+
+/* 信息过多时收紧排版：字号与行距同步下调、封面略缩，保证标题与封面之间始终有间距。
+   阈值由 measureInfoCompact() 依据实测间距切换，带迟滞避免抖动。 */
+.info-page.info-compact {
+  --song-data-font: clamp(11px, calc(12 / 1080 * var(--page-zoom-100vh, 100vh)), 14px);
+}
+
+.info-page.info-compact .cover-region {
+  margin-bottom: 12px;
+}
+
+.info-page.info-compact .cover-shell {
+  width: clamp(200px, 60vw, 300px);
+}
+
+.info-page.info-compact .song-data :deep(> div) {
+  gap: 0.3em;
+}
+
+/* 兜底截断高度由 measureInfoCompact() 实测写入：紧凑排版下若仍放不下，裁掉溢出的次要行。
+   标题是信息块的第一行，永远不会被裁，也不会越过封面顶部。 */
+.info-page.info-compact .song-data {
+  max-height: var(--song-data-max-height, none);
+  overflow: hidden;
 }
 
 /* 非 Hero 行（注释/元信息标签/专辑/播放来源）与 Hero 飞行同长淡入：
@@ -2444,18 +2549,31 @@ watch(
   touch-action: manipulation;
 }
 
+/* 操作行：左侧「歌词」胶囊、右侧队列按钮同处一行，两端对齐后不再与居中的播放控制争位置 */
+.bottom-action-row {
+  display: flex;
+  align-items: center;
+  /* 队列按钮恒定贴右；有歌词胶囊时由胶囊的 margin-right:auto 把它推到左侧 */
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 38px;
+  pointer-events: none;
+}
+
+.bottom-action-row > * {
+  pointer-events: auto;
+}
+
 .lyric-floating-back {
-  align-self: center;
-  margin-top: -4px;
   flex-shrink: 0;
   min-width: 86px;
+  /* 撑开中间空隙：有胶囊时它居左、队列按钮居右；无胶囊时队列按钮仍贴右 */
+  margin-right: auto;
 }
 
 .mobile-queue-trigger {
-  position: absolute;
-  right: 36px;
-  /* 与左侧「歌词」胶囊同高同基线（胶囊在 .lyric-floating-controls 的 20px 内边距上，高 38px） */
-  bottom: calc(20px + var(--mobile-safe-bottom, var(--android-fullscreen-safe-bottom, 0px)));
+  position: relative;
+  flex-shrink: 0;
   z-index: 2;
   width: 38px;
   height: 38px;

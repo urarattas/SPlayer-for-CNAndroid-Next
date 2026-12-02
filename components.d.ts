@@ -124,7 +124,6 @@ declare module 'vue' {
     IconLucideKey: typeof import('~icons/lucide/key')['default']
     IconLucideKeyRound: typeof import('~icons/lucide/key-round')['default']
     IconLucideLink: typeof import('~icons/lucide/link')['default']
-    IconLucideLink2: typeof import('~icons/lucide/link2')['default']
     IconLucideListEnd: typeof import('~icons/lucide/list-end')['default']
     IconLucideListMinus: typeof import('~icons/lucide/list-minus')['default']
     IconLucideListMusic: typeof import('~icons/lucide/list-music')['default']
