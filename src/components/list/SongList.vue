@@ -960,7 +960,6 @@ defineExpose({
                 <div class="flex-1 min-w-0">
                   <div class="flex items-baseline gap-1.5 min-w-0">
                     <span
-                    <span
                       class="font-medium truncate"
                       :class="[
                         useMobileLayout || isCompactList ? 'text-sm' : 'text-base',
@@ -996,7 +995,6 @@ defineExpose({
                       ({{ item.comment }})
                     </span>
                   </div>
-                  <div
                   <div
                     class="truncate flex items-center gap-1"
                     :class="[
@@ -1107,7 +1105,6 @@ defineExpose({
                 </div>
               </div>
               <!-- 红心：批量模式下隐藏，其余始终显示 -->
-              <div
               <div
                 v-if="!useMobileLayout && !batch.active.value && item.source !== 'plugin'"
                 class="w-7 shrink-0 flex items-center justify-center"

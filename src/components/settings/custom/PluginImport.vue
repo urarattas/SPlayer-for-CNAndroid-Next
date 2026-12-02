@@ -62,8 +62,9 @@ const handleImportFromUrl = async (): Promise<void> => {
       {{ t("settings.plugins.securityWarning") }}
     </SAlert>
 
+    <!-- 手机竖屏下标题与两个导入按钮并排会把说明挤成多行，窄屏改为上下堆叠 -->
     <div
-      class="flex items-center justify-between gap-4 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5"
+      class="flex flex-col items-stretch gap-3 rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
     >
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2 text-base">
@@ -79,7 +80,7 @@ const handleImportFromUrl = async (): Promise<void> => {
           </a>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center justify-end gap-2 shrink-0">
         <SButton variant="secondary" size="small" :loading="importing" @click="handleImportLocal">
           <template #icon>
             <IconLucideFolderOpen class="size-4" />

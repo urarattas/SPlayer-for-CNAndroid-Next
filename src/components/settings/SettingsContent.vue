@@ -161,7 +161,7 @@ watch([initialCategory, initialHighlight], () => {
       v-show="!useMobileLayout || !showMobileMenu"
       ref="scrollRef"
       class="min-w-0 flex-1 overflow-y-auto bg-surface relative"
-      :class="useMobileLayout ? 'p-4' : 'py-6 px-8'"
+      :class="useMobileLayout ? 'p-5' : 'py-6 px-8'"
     >
       <div v-if="useMobileLayout" class="mb-4">
         <SButton variant="text" size="small" @click="showMobileMenu = true">

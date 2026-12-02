@@ -2454,10 +2454,11 @@ watch(
 .mobile-queue-trigger {
   position: absolute;
   right: 36px;
-  bottom: calc(16px + var(--mobile-safe-bottom, var(--android-fullscreen-safe-bottom, 0px)));
+  /* 与左侧「歌词」胶囊同高同基线（胶囊在 .lyric-floating-controls 的 20px 内边距上，高 38px） */
+  bottom: calc(20px + var(--mobile-safe-bottom, var(--android-fullscreen-safe-bottom, 0px)));
   z-index: 2;
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border: 1px solid rgb(var(--s-cover) / 0.18);
   border-radius: 999px;
   display: inline-flex;
@@ -2618,8 +2619,8 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 14px;
+  height: 38px;
+  padding: 0 16px;
   border: 1px solid rgb(var(--s-cover) / 0.18);
   border-radius: 999px;
   background: rgb(var(--s-cover) / 0.08);
@@ -3045,20 +3046,21 @@ watch(
 
 .landscape-queue-badge {
   position: absolute;
-  top: 2px;
-  right: -8px;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 6px;
+  /* 贴到图标外角，避免盖住图标本体；尺寸按「三位数仍不压字形」收紧 */
+  top: -4px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   color: rgb(var(--s-cover));
-  background: rgb(var(--s-cover) / 0.2);
+  background: rgb(var(--s-cover) / 0.26);
   backdrop-filter: blur(18px);
 }
 

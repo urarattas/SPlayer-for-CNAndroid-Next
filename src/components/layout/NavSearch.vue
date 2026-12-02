@@ -55,7 +55,8 @@ const searchBoxStyle = computed(() => ({
     : "100%",
   right: useMobileLayout.value ? "auto" : inputExpanded.value ? SEARCH_EXPANDED_RIGHT : "0",
   left: useMobileLayout.value ? "0" : "auto",
-  height: useMobileLayout.value ? "2.75rem" : undefined,
+  // 移动端搜索框与顶栏其余圆形按钮（SButton :size="40"）等高等宽，避免一排按钮里出现一个更大的圆
+  height: useMobileLayout.value ? "2.5rem" : undefined,
 }));
 const searchPanelStyle = computed(() => ({
   width: useMobileLayout.value ? MOBILE_SEARCH_EXPANDED_WIDTH : SEARCH_EXPANDED_WIDTH,
@@ -368,7 +369,7 @@ onUnmounted(() => {
     <!-- 触发器 / 展开态输入框 -->
     <div
       class="relative cursor-pointer"
-      :class="useMobileLayout ? 'h-11 w-11' : 'h-10 w-60'"
+      :class="useMobileLayout ? 'h-10 w-10' : 'h-10 w-60'"
       @click="onTriggerClick"
     >
       <SInput

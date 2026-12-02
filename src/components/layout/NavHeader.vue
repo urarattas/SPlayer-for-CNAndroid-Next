@@ -2,12 +2,17 @@
 import { isAndroid } from "@/services/bridge";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import { useWindowControls } from "@/composables/useWindowControls";
+import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useUpdateStore } from "@/stores/update";
 
 const { t } = useI18n();
-const { show: showSettings } = useSettingsDialog();
+const { show: showSettings, open: settingsOpen } = useSettingsDialog();
 const update = useUpdateStore();
 const { isBorderless } = useWindowControls();
+const { useMobileLayout } = useResponsiveLayout();
+
+/** 移动端已处于设置页：设置页自身带返回入口，顶栏齿轮会变成重复入口 */
+const settingsEntryVisible = computed(() => !(useMobileLayout.value && settingsOpen.value));
 </script>
 
 <template>
@@ -34,6 +39,7 @@ const { isBorderless } = useWindowControls();
     <div class="flex items-center gap-2 sm:gap-3 shrink-0">
       <NavUser />
       <SButton
+        v-if="settingsEntryVisible"
         class="app-no-drag shrink-0"
         variant="tertiary"
         circle

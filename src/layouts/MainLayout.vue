@@ -147,6 +147,12 @@ const { open: settingsOpen } = useSettingsDialog();
 const mainContainerRef = shallowRef<HTMLElement | null>(null);
 const mainScrollMap = new Map<string, number>();
 
+/** 主内容区是否已滚动：滚到顶时不叠蒙层，避免平白压暗页面首屏 */
+const mainScrolled = ref(false);
+const onMainScroll = (): void => {
+  mainScrolled.value = (mainContainerRef.value?.scrollTop ?? 0) > 0;
+};
+
 // 路由离开前记录滚动位置
 watch(
   () => route.fullPath,
@@ -157,6 +163,7 @@ watch(
         mainScrollMap.delete(mainScrollMap.keys().next().value!);
       }
     }
+    mainScrolled.value = false;
   },
 );
 
@@ -165,6 +172,7 @@ const handleAfterEnter = (): void => {
   if (!mainContainerRef.value) return;
   const saved = mainScrollMap.get(route.fullPath) ?? 0;
   mainContainerRef.value.scrollTop = saved;
+  mainScrolled.value = saved > 0;
 };
 
 let disposeCoverTransitions: (() => void) | undefined;
@@ -324,8 +332,19 @@ watch(isPlayerExpanded, (expanded) => {
       <!-- 顶部导航 -->
       <header
         class="shrink-0 flex items-center px-3"
-        :class="useMobileLayout ? 'min-h-13 pt-[max(env(safe-area-inset-top,0px),2px)]' : 'min-h-16 pt-[env(safe-area-inset-top,0px)]'"
+        :class="
+          useMobileLayout
+            ? 'relative min-h-13 pt-[max(env(safe-area-inset-top,0px),2px)]'
+            : 'min-h-16 pt-[env(safe-area-inset-top,0px)]'
+        "
       >
+        <!-- 顶栏下缘渐隐：主内容区滚动后叠上蒙层，内容不再被滚动容器上边缘硬切一刀 -->
+        <div
+          v-if="useMobileLayout"
+          class="app-header-fade"
+          :class="{ 'app-header-fade--visible': mainScrolled }"
+          aria-hidden="true"
+        />
         <NavHeader />
       </header>
 
@@ -335,6 +354,7 @@ watch(isPlayerExpanded, (expanded) => {
         class="flex-1 overflow-y-auto overflow-x-hidden"
         :class="mainPaddingClass"
         :style="{ marginBottom: mainBottomInset }"
+        @scroll.passive="onMainScroll"
       >
         <RouterView v-slot="{ Component }">
           <Transition
@@ -353,9 +373,9 @@ watch(isPlayerExpanded, (expanded) => {
   </div>
 
   <!-- 底部播放栏 -->
-    <!-- 内容在悬浮控件上缘自然淡出，避免被硬切 -->
+    <!-- 内容在悬浮控件上缘自然淡出，避免被硬切；没有播放栏时不渲染，否则会在空白处留一道渐变 -->
     <div
-      v-if="useMobileLayout"
+      v-if="useMobileLayout && showPlayerBar"
       class="pointer-events-none fixed inset-x-0 z-40"
       :style="bottomFadeStyle"
     />
@@ -405,4 +425,23 @@ watch(isPlayerExpanded, (expanded) => {
   <AudioInfoDialog />
 </template>
 
-<style scoped></style>
+<style scoped>
+/* 顶栏下缘渐隐：紧贴顶栏下缘从页面底色淡出，与底部渐隐遮罩（bottomFadeStyle）成对 */
+.app-header-fade {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  height: 20px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(var(--s-surface)) 0%, transparent 100%);
+  opacity: 0;
+  /* 首帧滚动时才需要蒙层，渐显避免刚好滚 1px 时凭空闪出一条 */
+  transition: opacity 160ms linear;
+}
+
+.app-header-fade--visible {
+  opacity: 1;
+}
+</style>
