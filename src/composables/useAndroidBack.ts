@@ -3,7 +3,6 @@ import { App as CapacitorApp } from "@capacitor/app";
 import bridge, { isAndroid, isAndroidNative } from "@/services/bridge";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
-import { dialog } from "@/composables/useDialog";
 import { toast } from "@/composables/useToast";
 
 // ─── 返回处理栈 ────────────────────────────────────────────────────────────
@@ -90,7 +89,7 @@ const canRouterBack = (currentPath: string): boolean => {
  * Android 返回键处理
  *
  * 在 App.vue 顶层调用一次，注册 Capacitor backButton 监听。
- * 分发优先级：栈分发 → 设置弹窗 → 全屏播放器 → 外层队列 → 搜索 → 路由回退 → 退出确认
+ * 分发优先级：栈分发 → 设置弹窗 → 全屏播放器 → 外层队列 → 搜索 → 路由回退 → 连续两次返回退出
  */
 export const useAndroidBack = () => {
   if (!isAndroidNative) return;
@@ -98,8 +97,13 @@ export const useAndroidBack = () => {
   const router = useRouter();
   const status = useStatusStore();
   const settingsDialog = useSettingsDialog();
+  const { t } = useI18n();
 
-  let exitConfirmShown = false;
+  /** 连续返回退出的时间窗（毫秒），与主流安卓应用一致 */
+  const EXIT_BACK_WINDOW_MS = 2000;
+
+  /** 上一次按下返回键的时间戳；0 表示退出窗口未开启 */
+  let exitArmedAt = 0;
 
   const closeWindowOrExit = async (): Promise<void> => {
     const status = await bridge.lanShare
@@ -115,29 +119,25 @@ export const useAndroidBack = () => {
     bridge.window.quit();
   };
 
-  /** 退出确认弹窗 */
-  const showExitConfirm = async (): Promise<void> => {
-    if (exitConfirmShown) return;
-    const status = await bridge.lanShare
+  /**
+   * 根页面连续两次返回退出
+   *
+   * 首次返回只提示并在时间窗内待命，窗口内再按一次直接退出，不再弹确认框；
+   * 局域网分享开启时，退出退化为最小化窗口（分享继续在后台运行）。
+   */
+  const handleExitBack = async (): Promise<void> => {
+    if (exitArmedAt !== 0 && Date.now() - exitArmedAt <= EXIT_BACK_WINDOW_MS) {
+      exitArmedAt = 0;
+      await closeWindowOrExit();
+      return;
+    }
+    exitArmedAt = Date.now();
+    const lanStatus = await bridge.lanShare
       .getStatus()
       .catch(() => ({ enabled: false, collabEnabled: false, shareUserInfo: false }));
-    const keepLanShareAlive = status.enabled;
-    exitConfirmShown = true;
-    dialog
-      .confirm({
-        title: keepLanShareAlive ? "关闭窗口" : "退出",
-        content: keepLanShareAlive
-          ? "局域网分享正在运行，关闭窗口后会继续在后台运行。"
-          : "确定要退出吗？",
-        confirmText: keepLanShareAlive ? "关闭窗口" : "退出",
-        cancelText: "取消",
-        type: "warning",
-      })
-      .then(async (confirmed) => {
-        exitConfirmShown = false;
-        if (!confirmed) return;
-        await closeWindowOrExit();
-      });
+    toast.show(t(lanStatus.enabled ? "common.pressAgainToExitLan" : "common.pressAgainToExit"), {
+      duration: EXIT_BACK_WINDOW_MS,
+    });
   };
 
   /** 从栈顶向下分发，返回 true 表示已消费 */
@@ -190,8 +190,8 @@ export const useAndroidBack = () => {
       return;
     }
 
-    // 6) 已到根，弹退出确认
-    await showExitConfirm();
+    // 6) 已到根：连续两次返回退出
+    await handleExitBack();
   };
 
   let listener: { remove: () => Promise<void> } | null = null;

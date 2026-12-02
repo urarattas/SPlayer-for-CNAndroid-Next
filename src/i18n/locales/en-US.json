@@ -126,7 +126,9 @@
     "totalAlbums": "{count} albums",
     "totalArtists": "{count} artists",
     "totalPlaylists": "{count} playlists",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "pressAgainToExitLan": "Press back again to close; LAN sharing keeps running in the background",
+    "pressAgainToExit": "Press back again to exit"
   },
   "comments": {
     "name": "Song Comments",

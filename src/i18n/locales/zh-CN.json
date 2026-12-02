@@ -126,7 +126,9 @@
     "totalAlbums": "共 {count} 张专辑",
     "totalArtists": "共 {count} 位歌手",
     "totalPlaylists": "共 {count} 个歌单",
-    "disabled": "未启用"
+    "disabled": "未启用",
+    "pressAgainToExitLan": "再按一次关闭窗口，局域网分享会在后台继续运行",
+    "pressAgainToExit": "再按一次退出应用"
   },
   "comments": {
     "name": "歌曲评论",
