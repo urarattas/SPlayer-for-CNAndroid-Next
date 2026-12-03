@@ -2527,7 +2527,8 @@ watch(
 
 .lyric-floating-time-row {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* 只留左右两列：中间那列原本给已移除的竖屏音质标签，留着会把倒计时挤到中间 */
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 12px;
   color: rgb(var(--s-cover) / 0.58);
