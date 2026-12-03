@@ -85,13 +85,17 @@ const lyricCoverRef = ref<HTMLElement | null>(null);
 const pageTransitionDisabled = ref(false);
 const savedPageType = ref<MobilePageType>(status.mobileFullPlayerPage);
 const DIRECTION_LOCK_TOLERANCE = 8;
-const HERO_TRANSITION = "all 0.5s cubic-bezier(0.25, 1, 0.5, 1)";
+const HERO_TRANSITION = "all 0.46s cubic-bezier(0.22, 1, 0.36, 1)";
+/** 封面飞行时长：落地交接以它的 transitionend 为准，不靠定时器猜 */
+const HERO_COVER_DURATION_MS = 500;
 /** Hero 封面专用过渡：只跑合成器属性（transform + 圆角），动画期间零布局零重绘 */
-const HERO_COVER_TRANSITION =
-  "transform 0.5s cubic-bezier(0.25, 1, 0.5, 1), border-radius 0.5s cubic-bezier(0.25, 1, 0.5, 1)";
-const HERO_TRANSITION_DURATION_MS = 560;
+const HERO_COVER_TRANSITION = `transform ${HERO_COVER_DURATION_MS}ms cubic-bezier(0.25, 1, 0.5, 1), border-radius ${HERO_COVER_DURATION_MS}ms cubic-bezier(0.25, 1, 0.5, 1)`;
+/** 兜底落地：过渡被打断、transitionend 丢失时也必须收尾 */
+const HERO_HANDOFF_FALLBACK_MS = HERO_COVER_DURATION_MS + 400;
 
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
+/** Hero 浮层封面取源与 PlayerCover 一致（原图），落地时与全屏封面是同一张图，不会换图闪烁 */
+const lyricCoverSrc = computed(() => media.track?.coverOriginal || media.track?.cover);
 const pageTypes = computed<MobilePageType[]>(() => (hasLyric.value ? ["info", "lyric"] : ["info"]));
 const totalPages = computed(() => pageTypes.value.length);
 const pageIndex = ref(Math.max(0, pageTypes.value.indexOf(savedPageType.value)));
@@ -105,6 +109,17 @@ const landscapeQueueBadgeText = computed(() =>
   queueLength.value > 999 ? "999+" : String(queueLength.value),
 );
 const landscapeVolumePopoverOpen = ref(false);
+/** 横屏切换歌词列：列宽瞬切后用 transform 把封面从旧几何补到新几何 */
+const LANDSCAPE_COVER_FLIP_MS = 320;
+const LANDSCAPE_COVER_FLIP_TRANSITION = `transform ${LANDSCAPE_COVER_FLIP_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+/** 信息块文字宽度随列宽变化，位置没法用 transform 表达，单独做一次淡入 */
+const LANDSCAPE_INFO_REVEAL_DELAY_MS = 160;
+const landscapeInfoHidden = ref(false);
+const landscapeFlipping = ref(false);
+let landscapeFlipFrame = 0;
+let landscapeFlipTimer = 0;
+let landscapeInfoTimer = 0;
+
 const lastLandscapeVolume = ref(status.volume || 0.7);
 /** Android 主播放器逐词实现由歌词渲染引擎统一选择。 */
 const androidLyricRenderMode = computed<AndroidLyricRenderMode>(() =>
@@ -160,11 +175,6 @@ const onTopBarCollapse = async () => {
   emit("collapse");
 };
 
-/** 切换歌词展示（对齐参考项目 PlayerMenu 的 TextPlay 图标） */
-const toggleLyric = (): void => {
-  showLyric.value = !showLyric.value;
-};
-
 const setLandscapeVolumeThrottled = useThrottleFn((volume: number): void => {
   player.setVolume(volume);
 }, 80);
@@ -185,8 +195,10 @@ const toggleLandscapeMute = (): void => {
 };
 
 const currentPageType = computed<MobilePageType>(() => pageTypes.value[pageIndex.value] ?? "info");
-const lyricRendererVisible = computed(
-  () => isPhoneLandscape.value || currentPageType.value === "lyric",
+/** 横屏是否展示歌词列：无歌词或用户主动隐藏时收起，封面随之中置 */
+const landscapeLyricVisible = computed(() => hasLyric.value && showLyric.value);
+const lyricRendererVisible = computed(() =>
+  isPhoneLandscape.value ? landscapeLyricVisible.value : currentPageType.value === "lyric",
 );
 const lyricRendererInteractive = computed(
   () =>
@@ -292,11 +304,12 @@ const lyricArtistRef = ref<HTMLElement | null>(null);
 let heroTransitionTimer = 0;
 let heroTransitionFrame = 0;
 
-const getHeroStyle = (rect: DOMRect, transition = "none"): CSSProperties => ({
+const getHeroStyle = (rect: DOMRect, transition = "none", contentWidth = false): CSSProperties => ({
   position: "fixed",
   left: `${rect.left}px`,
   top: `${rect.top}px`,
-  width: `${rect.width}px`,
+  // 文本行必须让宽度由内容决定：按测量矩形写死宽度时，长歌名会被 text-overflow 截成「三字 + 省略号」
+  width: contentWidth ? "max-content" : `${rect.width}px`,
   height: `${rect.height}px`,
   transition,
 });
@@ -309,17 +322,28 @@ const getHeroFlightStyles = (
     sourceRadius?: number;
     targetRadius?: number;
     proportional?: boolean;
+    contentWidth?: boolean;
+    /** 文本行专用：落地时的缩放比按字号比例给出，避免用矩形高度算出偏差导致交接时字号跳变 */
+    flightScale?: number;
   },
 ): { init: CSSProperties; flight: CSSProperties } => {
-  const { transition, sourceRadius = 0, targetRadius = 0, proportional = false } = options;
+  const {
+    transition,
+    sourceRadius = 0,
+    targetRadius = 0,
+    proportional = false,
+    contentWidth = false,
+    flightScale,
+  } = options;
   const layoutRect = sourceRect.height >= targetRect.height ? sourceRect : targetRect;
   const toStyle = (rect: DOMRect, radius: number, trans: string): CSSProperties => {
-    const scaleY = rect.height / layoutRect.height;
-    const scaleX = proportional ? scaleY : rect.width / layoutRect.width;
+    const useFlightScale = rect === targetRect && flightScale;
+    const scaleY = useFlightScale ? flightScale! : rect.height / layoutRect.height;
+    const scaleX = useFlightScale || proportional ? scaleY : rect.width / layoutRect.width;
     const dx = rect.left - layoutRect.left;
     const dy = rect.top - layoutRect.top;
     return {
-      ...getHeroStyle(layoutRect, trans),
+      ...getHeroStyle(layoutRect, trans, contentWidth),
       borderRadius: radius ? `${radius / scaleX}px` : undefined,
       transformOrigin: "0 0",
       transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`,
@@ -330,6 +354,28 @@ const getHeroFlightStyles = (
     flight: toStyle(targetRect, targetRadius, transition),
   };
 };
+
+/**
+ * Hero 封面样式：底色图用 background-image 绘制
+ *
+ * 换成新挂载的 <SImg> 时它会先显示占位图再淡入，飞行途中就会闪一下；
+ * 背景图直接复用浏览器已解码的位图，起飞第一帧就是正确画面。
+ */
+/**
+ * 落地交接必须与真实元素同帧完成
+ *
+ * 浮层与真实元素交叉淡出时，两套渲染（缩放过的文本、另一张位图的封面）会同时可见，
+ * 落地瞬间就表现为歌名/歌手/封面「闪」一下。这里改为直接把浮层熄灭，只延迟卸载，
+ * 避免合成层在同一帧被拆除引发的重绘闪烁。
+ */
+const HERO_LAYER_UNMOUNT_DELAY_MS = 200;
+const heroLayerConcealed = ref(false);
+let heroLayerUnmountTimer = 0;
+
+const heroCoverLayerStyle = computed<CSSProperties>(() => ({
+  ...heroCoverStyle.value,
+  backgroundImage: lyricCoverSrc.value ? `url("${lyricCoverSrc.value}")` : undefined,
+}));
 
 const clearHeroTransitionFrame = (): void => {
   if (!heroTransitionFrame) return;
@@ -347,6 +393,10 @@ const scheduleHeroTransitionFrame = (callback: () => void): void => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(heroTransitionTimer);
+  window.clearTimeout(heroLayerUnmountTimer);
+  window.clearTimeout(landscapeFlipTimer);
+  window.clearTimeout(landscapeInfoTimer);
+  cancelAnimationFrame(landscapeFlipFrame);
   clearHeroTransitionFrame();
 });
 
@@ -366,11 +416,29 @@ const getActiveHeroRect = (
   return fallbackRectResolver();
 };
 
+/** Hero 文本行的基准字号：与 .lyric-hero-song-data 的 CSS 表达式保持一致 */
+const heroBaseFontPx = (): number =>
+  Math.min(16, Math.max(12, (14 / 1080) * (height.value || window.innerHeight)));
+
+/** 取落地元素的字号（元素缺失时回退），用于按字号比例算出文本行的缩放比 */
+const fontPxOf = (el: HTMLElement | null | undefined, fallback: number): number => {
+  if (!el) return fallback;
+  const size = parseFloat(getComputedStyle(el).fontSize);
+  return Number.isFinite(size) && size > 0 ? size : fallback;
+};
+
 const finishHeroTransition = (): void => {
   window.clearTimeout(heroTransitionTimer);
   heroTransitionTimer = 0;
   clearHeroTransitionFrame();
+  // 熄灭与「真实元素出现」在同一次样式计算里生效：不叠化、也不留空档
   heroTransitionActive.value = false;
+  heroLayerConcealed.value = true;
+  window.clearTimeout(heroLayerUnmountTimer);
+  heroLayerUnmountTimer = window.setTimeout(() => {
+    heroLayerUnmountTimer = 0;
+    heroLayerConcealed.value = false;
+  }, HERO_LAYER_UNMOUNT_DELAY_MS);
   if (heroTransitionDirection.value === "close") {
     // 元信息行在返程开始时已开始淡入，落地即完整，无需在此补显
     pendingLyricControlsReveal.value = false;
@@ -382,7 +450,20 @@ const finishHeroTransition = (): void => {
   }
 };
 
+/** 交接以封面飞行的 transitionend 为准：掉帧时定时器会早于飞行结束，定时器只做兜底 */
+const armHeroHandoff = (): void => {
+  window.clearTimeout(heroTransitionTimer);
+  heroTransitionTimer = window.setTimeout(finishHeroTransition, HERO_HANDOFF_FALLBACK_MS);
+};
+
+/** 封面 transform 过渡结束即 Hero 已精确落在目标几何上，此时才允许交接 */
+const onHeroCoverTransitionEnd = (event: TransitionEvent): void => {
+  if (event.propertyName !== "transform" || !heroTransitionActive.value) return;
+  finishHeroTransition();
+};
+
 const openLyricPage = async (): Promise<void> => {
+  armSeekGuard();
   if (
     !hasLyric.value ||
     (heroTransitionActive.value && heroTransitionDirection.value === "open") ||
@@ -429,10 +510,15 @@ const openLyricPage = async (): Promise<void> => {
   const titleFlight = getHeroFlightStyles(sourceTitleRect, targetTitleRect, {
     transition: HERO_TRANSITION,
     proportional: true,
+    contentWidth: true,
+    // 字号比例决定缩放：矩形高度受行高/内距影响，直接用作 scale 会让落地后字号比真实标题大一点
+    flightScale: fontPxOf(lyricTitleRef.value, 18) / (heroBaseFontPx() * 2),
   });
   const artistFlight = getHeroFlightStyles(sourceArtistRect, targetArtistRect, {
     transition: HERO_TRANSITION,
     proportional: true,
+    contentWidth: true,
+    flightScale: fontPxOf(lyricArtistRef.value, 13) / (heroBaseFontPx() * 1.2),
   });
 
   // Hero 首帧必须与切页落在同一次布局里：分两次提交时中间会画出信息页整块元信息
@@ -454,10 +540,11 @@ const openLyricPage = async (): Promise<void> => {
     heroTitleStyle.value = titleFlight.flight;
     heroArtistStyle.value = artistFlight.flight;
   });
-  heroTransitionTimer = window.setTimeout(finishHeroTransition, HERO_TRANSITION_DURATION_MS);
+  armHeroHandoff();
 };
 
 const closeLyricPage = async (): Promise<void> => {
+  armSeekGuard();
   if (
     (heroTransitionActive.value && heroTransitionDirection.value === "close") ||
     (!heroTransitionActive.value && currentPageType.value !== "lyric")
@@ -517,10 +604,12 @@ const closeLyricPage = async (): Promise<void> => {
   const titleFlight = getHeroFlightStyles(sourceTitleRect, targetTitleRect, {
     transition: HERO_TRANSITION,
     proportional: true,
+    contentWidth: true,
   });
   const artistFlight = getHeroFlightStyles(sourceArtistRect, targetArtistRect, {
     transition: HERO_TRANSITION,
     proportional: true,
+    contentWidth: true,
   });
 
   // Hero 首帧必须与切页落在同一次布局里，否则中间会画出信息页整块元信息（封面 + 标题 + 全部行）
@@ -540,7 +629,7 @@ const closeLyricPage = async (): Promise<void> => {
     heroTitleStyle.value = titleFlight.flight;
     heroArtistStyle.value = artistFlight.flight;
   });
-  heroTransitionTimer = window.setTimeout(finishHeroTransition, HERO_TRANSITION_DURATION_MS);
+  armHeroHandoff();
 };
 
 watch(currentPageType, (value) => {
@@ -802,15 +891,37 @@ const onClosePointerMove = (event: PointerEvent): void => {
   scheduleFlush(Math.max(dragValue, 0));
 };
 
+/**
+ * 把覆盖在封面上的轻点转交给封面切换
+ *
+ * 下滑关闭手柄是一条横跨顶部约 1/4 屏的透明带，正好盖住封面上半部分；
+ * 未形成拖拽的轻点必须转发出去，否则用户会觉得"封面上半部分点不动"。
+ */
+const forwardTapToCoverToggle = (x: number, y: number): void => {
+  const root = mobileStart.value;
+  if (!root) return;
+  const inside = (el: Element | null | undefined): boolean => {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  };
+  const lyricHeader = root.querySelector<HTMLElement>(".lyric-track-info");
+  if (inside(infoCoverRef.value) || inside(lyricHeader)) toggleLyricByCover();
+};
+
 const onClosePointerEnd = (event: PointerEvent): void => {
   if (pointerCloseId !== event.pointerId) return;
   event.preventDefault();
   event.stopPropagation();
   (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+  const wasTap = !pointerCloseStarted && !pointerCloseLocked;
+  const tapX = pointerCloseStartX;
+  const tapY = pointerCloseStartY;
   const shouldClose = pointerCloseStarted && dragValue > CLOSE_THRESHOLD;
   const shouldRestore = pointerCloseStarted;
   resetPointerCloseDrag();
   if (shouldRestore) finishCardDrag(shouldClose);
+  else if (wasTap) forwardTapToCoverToggle(tapX, tapY);
 };
 
 const onClosePointerCancel = (event: PointerEvent): void => {
@@ -831,6 +942,18 @@ const lyricControlsWakeBlocking = ref(false);
 const quickActionsOpen = ref(false);
 /** 竖屏快捷操作面板选择器：面板打开期间其矩形从原生歌词层触摸命中区中排除 */
 const QUICK_ACTIONS_PANEL_SELECTOR = ".quick-actions-popover";
+
+/**
+ * 原生歌词层的触摸排除区
+ *
+ * 原生 Canvas 歌词默认整屏吞噬触摸，歌词页的头部（封面/标题）与顶栏都是 WebView 元素，
+ * 必须登记为排除区，否则点它们不会有任何响应；快捷操作面板打开时同样要排除。
+ */
+const lyricTouchExclusionSelector = computed(() => {
+  const extra = quickActionsOpen.value ? `${QUICK_ACTIONS_PANEL_SELECTOR}, ` : "";
+  if (currentPageType.value !== "lyric") return extra ? extra.slice(0, -2) : undefined;
+  return `${extra}.lyric-track-info, .mobile-top-bar`;
+});
 let lyricControlsTimer = 0;
 let lyricControlsWakeBlockTimer = 0;
 let ignoreControlsClickUntil = 0;
@@ -888,8 +1011,6 @@ const showLyricControls = (): void => {
 };
 
 const onControlsClickCapture = (event: MouseEvent): void => {
-  const target = event.target as HTMLElement | null;
-  if (target?.closest(".lyric-page-toggle")) return;
   if (Date.now() < ignoreControlsClickUntil) {
     event.stopPropagation();
     event.preventDefault();
@@ -1196,6 +1317,113 @@ const lyricPageToggleAction = computed<"open" | "close">(() => {
   return currentPageType.value === "lyric" ? "close" : "open";
 });
 
+/**
+ * 顶栏左上角的歌词开关（竖屏/横屏统一入口）
+ *
+ * 竖屏是「封面页 ↔ 歌词页」切页，横屏没有页的概念，改为显示/隐藏右侧歌词列。
+ * 无歌词时按钮不渲染，调用方也无需判断，这里再兜一次底避免误切。
+ */
+const toggleLyricView = (): void => {
+  if (!canToggleLyricView()) return;
+  armSeekGuard();
+  if (isPhoneLandscape.value) {
+    void toggleLandscapeLyric();
+    return;
+  }
+  if (lyricPageToggleAction.value === "close") void closeLyricPage();
+  else void openLyricPage();
+};
+
+/**
+ * 切换歌词视图的统一前置判断
+ *
+ * - 无歌词：没有任何可切换的内容
+ * - Hero 转场进行中：此时 pageIndex 已指向目标页，再次点击会反向打断飞行，状态会被拉扯
+ * - 播放队列面板展开：点击落在面板外，不该顺手把底下的页面切走
+ */
+const canToggleLyricView = (): boolean => hasLyric.value && !status.fullQueueOpen;
+
+/** 清掉封面补间留下的内联变换，回到布局几何 */
+const clearLandscapeCoverFlip = (): void => {
+  const cover = landscapeCoverRef.value;
+  if (!cover) return;
+  cover.style.transition = "";
+  cover.style.transform = "";
+  cover.style.transformOrigin = "";
+};
+
+/**
+ * 横屏切换歌词列：列宽瞬切 + 封面 FLIP 补间
+ *
+ * 直接给 grid-template-columns 做过渡会让整页（封面位图 + 歌词 Canvas）每帧重新布局，
+ * 中低端机上明显掉帧。这里先量出封面当前几何，布局瞬切后再只对 transform 做合成器过渡，
+ * 封面因此是「滑过去并顺势放大」，而不是淡出后在新位置硬出现。
+ * 信息块的文字宽度跟着列宽变、位置无法用 transform 表达，只能在切换帧整块藏起来再淡入。
+ */
+const toggleLandscapeLyric = async (): Promise<void> => {
+  const cover = landscapeCoverRef.value;
+  const coverFrom = cover?.getBoundingClientRect();
+  // 同一任务内不会有绘制，因此这里清变换与换布局不会产生可见跳变；连续点击也能从当前位置续接
+  clearLandscapeCoverFlip();
+  landscapeInfoHidden.value = true;
+  showLyric.value = !showLyric.value;
+  await nextTick();
+  window.clearTimeout(landscapeFlipTimer);
+  window.clearTimeout(landscapeInfoTimer);
+  cancelAnimationFrame(landscapeFlipFrame);
+  landscapeInfoTimer = window.setTimeout(() => {
+    landscapeInfoTimer = 0;
+    landscapeInfoHidden.value = false;
+  }, LANDSCAPE_INFO_REVEAL_DELAY_MS);
+  const coverTo = cover?.getBoundingClientRect();
+  if (!cover || !coverFrom || !coverTo || !coverTo.width) return;
+  // 反向补偿：让封面先停在新布局算出的旧几何上，下一帧再补间到真实几何
+  const scale = coverFrom.width / coverTo.width;
+  cover.style.transformOrigin = "0 0";
+  cover.style.transition = "none";
+  cover.style.transform = `translate3d(${coverFrom.left - coverTo.left}px, ${coverFrom.top - coverTo.top}px, 0) scale(${scale})`;
+  // 补间期间封面会从歌词列上方掠过，抬高层级免得被歌词文字压住
+  landscapeFlipping.value = true;
+  void cover.offsetWidth;
+  landscapeFlipFrame = requestAnimationFrame(() => {
+    landscapeFlipFrame = 0;
+    cover.style.transition = LANDSCAPE_COVER_FLIP_TRANSITION;
+    cover.style.transform = "translate3d(0, 0, 0) scale(1)";
+    landscapeFlipTimer = window.setTimeout(() => {
+      landscapeFlipTimer = 0;
+      clearLandscapeCoverFlip();
+      landscapeFlipping.value = false;
+    }, LANDSCAPE_COVER_FLIP_MS + 60);
+  });
+};
+
+/** 切页或转场后的一小段时间内忽略歌词 tap-seek：此时点击意图是切页/点控件 */
+const SEEK_GUARD_MS = 380;
+let seekGuardUntil = 0;
+
+/** 推迟 tap-seek 生效窗口（切页、进入/退出歌词页时调用） */
+const armSeekGuard = (): void => {
+  seekGuardUntil = Date.now() + SEEK_GUARD_MS;
+};
+
+/** 歌词行点击跳转：窗口内或转场中直接忽略，其余交给播放器 */
+const onLyricSeek = (time: number): void => {
+  if (heroTransitionActive.value || Date.now() < seekGuardUntil) return;
+  player.seek(time);
+};
+
+/** 点封面切换歌词：必须已有解析结果，避免加载中误触 */
+const toggleLyricByCover = (): void => {
+  if (!canToggleLyricView()) return;
+  if (isPhoneLandscape.value) {
+    void toggleLandscapeLyric();
+    return;
+  }
+  armSeekGuard();
+  if (currentPageType.value === "lyric") void closeLyricPage();
+  else void openLyricPage();
+};
+
 watch(
   () => [
     settings.lyric.fontSize,
@@ -1228,7 +1456,16 @@ watch(
     >
       <div class="top-bar-left">
         <!-- 纯净歌词切换（对齐参考项目 PlayerMenu 的 TextPlay 图标） -->
-        <div v-if="hasLyric" class="menu-icon" :class="{ open: !showLyric }" @click="toggleLyric">
+        <!-- 统一的歌词开关：竖屏切「封面页/歌词页」，横屏显示/隐藏歌词列；无歌词时不渲染 -->
+        <div
+          v-if="hasLyric"
+          class="menu-icon lyric-view-toggle"
+          :class="{
+            open: isPhoneLandscape ? landscapeLyricVisible : lyricPageToggleAction === 'open',
+          }"
+          :aria-label="lyricPageToggleAction === 'close' ? '返回封面页' : '查看歌词'"
+          @click="toggleLyricView"
+        >
           <IconLucideTextQuote :size="22" />
         </div>
       </div>
@@ -1270,23 +1507,42 @@ watch(
     />
 
     <!-- 手机横屏：左右分栏布局 -->
-    <div v-if="isPhoneLandscape" class="landscape-layout">
+    <!-- 歌词列不可见时（无歌词 / 手动隐藏）收起右栏，封面与信息水平居中，与底部播放按钮同轴 -->
+    <div
+      v-if="isPhoneLandscape"
+      class="landscape-layout"
+      :class="{ 'no-lyric': !landscapeLyricVisible, 'is-flipping': landscapeFlipping }"
+    >
       <!-- 左：封面 + 歌曲信息 -->
       <div class="landscape-left">
-        <div ref="landscapeCoverRef" class="landscape-cover" data-stagger="cover">
+        <div
+          ref="landscapeCoverRef"
+          class="landscape-cover"
+          :class="{ 'is-tappable': hasLyric }"
+          data-stagger="cover"
+          @click="toggleLyricByCover"
+        >
           <PlayerCover />
         </div>
-        <div class="landscape-info" data-stagger="title">
+        <div
+          class="landscape-info"
+          :class="{ 'is-hidden': landscapeInfoHidden }"
+          data-stagger="title"
+        >
           <div class="landscape-name text-hidden">{{ media.track?.title }}</div>
-          <div class="landscape-ar-line text-hidden">
-            <IconLucideUser :size="14" />
-            <span class="ar text-hidden">
-              {{ media.track?.artists.map((a) => a.name).join(" / ") }}
-            </span>
-          </div>
-          <div v-if="media.track?.album?.name" class="landscape-album-line text-hidden">
-            <IconLucideDisc3 :size="14" />
-            <span class="album text-hidden">{{ media.track.album.name }}</span>
+          <!-- 副信息：有歌词时竖排（空间够），无歌词/隐藏歌词时同行并列，避免占满纵向空间 -->
+          <div class="landscape-meta">
+            <div class="landscape-ar-line text-hidden">
+              <IconLucideUser :size="14" />
+              <span class="ar text-hidden">
+                {{ media.track?.artists.map((a) => a.name).join(" / ") }}
+              </span>
+            </div>
+            <span v-if="media.track?.album?.name" class="landscape-meta-sep">·</span>
+            <div v-if="media.track?.album?.name" class="landscape-album-line text-hidden">
+              <IconLucideDisc3 :size="14" />
+              <span class="album text-hidden">{{ media.track.album.name }}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1316,7 +1572,7 @@ watch(
             :show-translation="settings.lyric.showTranslation"
             :show-romanization="settings.lyric.showRomanization"
             :show-word-romanization="settings.lyric.showWordRomanization"
-            @seek="player.seek($event)"
+            @seek="onLyricSeek($event)"
           />
           <AndroidMainLyricHost
             v-else-if="lyricMounted && hasLyric"
@@ -1341,9 +1597,9 @@ watch(
             :unlock-fps-limit="settings.system.androidLyric.unlockFpsLimit"
             :render-mode="androidLyricRenderMode"
             :bottom-exclusion-height-px="0"
-            :visible="lyricRendererVisible && !pickerOpen"
+            :visible="lyricRendererVisible && !pickerOpen && !quickActionsOpen"
             :interactive="lyricRendererInteractive"
-            @seek="player.seek($event)"
+            @seek="onLyricSeek($event)"
           />
           <div
             v-else-if="lyricMounted && !hasLyric"
@@ -1538,7 +1794,7 @@ watch(
       }"
     >
       <div class="mobile-page info-page" :class="{ 'info-compact': infoCompact }">
-        <div class="cover-region">
+        <div class="cover-region" :class="{ 'is-tappable': hasLyric }" @click="toggleLyricByCover">
           <div ref="infoCoverRef" class="cover-shell">
             <PlayerCover />
           </div>
@@ -1553,7 +1809,12 @@ watch(
 
       <div v-if="hasLyric" class="mobile-page lyric-page">
         <div class="lyric-header">
-          <div class="lyric-track-info">
+          <!-- 歌词页头部整块可点（封面 + 标题 + 歌手）：返回封面页，与顶栏开关行为一致 -->
+          <div
+            class="lyric-track-info"
+            :class="{ 'is-tappable': hasLyric }"
+            @click="toggleLyricByCover"
+          >
             <div ref="lyricCoverRef" class="lyric-cover">
               <SImg :src="media.track?.cover" class="size-full object-cover" decoding="async" />
             </div>
@@ -1615,7 +1876,7 @@ watch(
             :show-translation="settings.lyric.showTranslation"
             :show-romanization="settings.lyric.showRomanization"
             :show-word-romanization="settings.lyric.showWordRomanization"
-            @seek="player.seek($event)"
+            @seek="onLyricSeek($event)"
           />
           <AndroidMainLyricHost
             v-else-if="lyricMounted && hasLyric"
@@ -1644,23 +1905,26 @@ watch(
             :bottom-exclusion-height-px="kotlinBottomExclusionPx"
             :visible="lyricRendererVisible && !pickerOpen"
             :interactive="lyricRendererInteractive"
-            :touch-exclusion-selector="quickActionsOpen ? QUICK_ACTIONS_PANEL_SELECTOR : undefined"
+            :touch-exclusion-selector="lyricTouchExclusionSelector"
             :kotlin-align-offset="0.1"
-            @seek="player.seek($event)"
+            @seek="onLyricSeek($event)"
           />
         </div>
       </div>
 
-      <div v-if="heroTransitionActive" class="lyric-hero-layer" aria-hidden="true">
+      <div
+        v-if="heroTransitionActive || heroLayerConcealed"
+        class="lyric-hero-layer"
+        :class="{ 'is-concealed': heroLayerConcealed }"
+        aria-hidden="true"
+      >
         <div
           ref="heroCoverLayerRef"
           class="lyric-hero-cover"
           :class="{ 'is-closing': heroTransitionDirection === 'close' }"
-          :style="heroCoverStyle"
-        >
-          <!-- Hero 转场只需要和当前界面视觉一致，使用缩略图避免切页瞬间额外解码高清封面。 -->
-          <SImg :src="media.track?.cover" class="size-full object-cover" decoding="async" />
-        </div>
+          :style="heroCoverLayerStyle"
+          @transitionend="onHeroCoverTransitionEnd"
+        />
         <div class="lyric-hero-song-data" :class="[`state-${heroSongState}`, heroSongState]">
           <div ref="heroTitleRef" class="lyric-hero-title truncate" :style="heroTitleStyle">
             {{ media.track?.title }}
@@ -1713,19 +1977,6 @@ watch(
         @click.stop="currentPageType === 'lyric' && onLyricControlsInteract()"
       >
         <div class="lyric-floating-actions">
-          <SButton
-            type="cover"
-            variant="ghost"
-            circle
-            :size="40"
-            :disabled="!hasTrack"
-            @click.stop="hasTrack && fav.toggle(media.track)"
-          >
-            <template #icon>
-              <IconFavorite v-if="fav.isLiked(media.track)" :size="22" />
-              <IconFavoriteOutline v-else :size="22" />
-            </template>
-          </SButton>
           <SButton
             v-if="media.track?.source === 'local' || media.track?.source === 'netease'"
             type="cover"
@@ -1784,7 +2035,21 @@ watch(
           </div>
         </div>
 
-        <div class="lyric-floating-buttons">
+        <!-- 控制行：♥ / 上一首 / 播放 / 下一首 / 队列 同处一行，等距分布并与底边对齐 -->
+        <div class="lyric-control-row">
+          <SButton
+            type="cover"
+            variant="ghost"
+            circle
+            :size="44"
+            :disabled="!hasTrack"
+            @click.stop="hasTrack && fav.toggle(media.track)"
+          >
+            <template #icon>
+              <IconFavorite v-if="fav.isLiked(media.track)" :size="22" />
+              <IconFavoriteOutline v-else :size="22" />
+            </template>
+          </SButton>
           <SButton
             type="cover"
             variant="ghost"
@@ -1821,22 +2086,7 @@ watch(
           >
             <template #icon><IconLucideSkipForward :size="32" /></template>
           </SButton>
-        </div>
-
-        <!-- 操作行：歌词胶囊与队列按钮同处一行左右对齐，避免浮动按钮压住居中的播放控制 -->
-        <div class="bottom-action-row">
-          <button
-            v-if="hasLyric"
-            class="lyric-entry-bottom lyric-floating-back lyric-page-toggle"
-            type="button"
-            :aria-label="lyricPageToggleAction === 'close' ? '返回封面页' : '打开歌词页'"
-            @pointerdown.stop
-            @click.stop="lyricPageToggleAction === 'close' ? closeLyricPage() : openLyricPage()"
-          >
-            <IconLucideListMusic v-if="lyricPageToggleAction === 'close'" :size="18" />
-            <IconLucideTextQuote v-else :size="18" />
-            <span>{{ lyricPageToggleAction === "close" ? "封面" : "歌词" }}</span>
-          </button>
+          <!-- 队列：与其它控制同一行同一风格（去胶囊底），点击展开播放列表 -->
           <button
             v-if="!fmMode"
             class="mobile-queue-trigger"
@@ -1845,7 +2095,7 @@ watch(
             aria-label="播放列表"
             @click.stop="status.fullQueueOpen = !status.fullQueueOpen"
           >
-            <IconLucideListMusic :size="20" />
+            <IconLucideListMusic :size="22" />
             <span v-if="queueLength > 0" class="landscape-queue-badge">
               {{ landscapeQueueBadgeText }}
             </span>
@@ -1911,7 +2161,7 @@ watch(
     transform 0.3s;
 }
 
-.mobile-top-bar.is-lyric-open .top-bar-left,
+/* 歌词页只隐藏右侧的「全屏/收起」以外的按钮：左侧歌词开关是唯一入口，必须常驻 */
 .mobile-top-bar.is-lyric-open .top-bar-right > .menu-icon:not(.top-bar-collapse-button) {
   opacity: 0;
   pointer-events: none;
@@ -2132,6 +2382,8 @@ watch(
 .lyric-page {
   position: absolute;
   inset: 0;
+  /* 未展开时整页透明但仍在文档里，必须放弃指针事件，否则会盖在封面页上方吃掉所有点击 */
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   width: 100% !important;
@@ -2165,7 +2417,8 @@ watch(
   height: 74px;
   margin-bottom: 20px;
   opacity: 0;
-  transition: opacity 0.34s ease 120ms;
+  /* 与 Hero 落地对齐：飞行期间保持隐藏，落地前 140ms 开始淡入，和浮层淡出交叉 */
+  transition: opacity 0.2s ease 360ms;
 }
 
 .lyric-sheet-open .lyric-header {
@@ -2189,6 +2442,11 @@ watch(
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
 
+/* 可点封面（竖屏封面 / 歌词页小封面 / 横屏封面）：有歌词时才提示可点 */
+.is-tappable {
+  cursor: pointer;
+}
+
 .lyric-sheet-open .lyric-cover,
 .lyric-sheet-open .lyric-title-block {
   opacity: 1;
@@ -2206,9 +2464,19 @@ watch(
   pointer-events: none;
 }
 
+.lyric-hero-layer.is-concealed {
+  /* 落地交接用熄灭而不是淡出：叠化会让两套渲染在同一帧同时可见，落地瞬间看起来就是「闪」 */
+  opacity: 0;
+  pointer-events: none;
+}
+
 .lyric-hero-cover {
   overflow: hidden;
   border-radius: 32px;
+  background-color: rgb(var(--s-cover) / 0.08);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
   box-shadow: 0 0 20px 10px rgba(0, 0, 0, 0.1);
   will-change: left, top, width, height, transform, border-radius;
   transform: translateZ(0);
@@ -2276,6 +2544,7 @@ watch(
   font-size: calc(var(--hero-base-font) * 2);
   line-height: 1.25;
   font-weight: 600;
+  max-width: 92vw;
 }
 
 .lyric-hero-artist {
@@ -2296,7 +2565,7 @@ watch(
   -webkit-font-synthesis: weight style;
   opacity: 0;
   transform: none;
-  transition: opacity 0.28s ease 120ms;
+  transition: opacity 0.22s ease;
   will-change: opacity;
   mask-image: linear-gradient(
     180deg,
@@ -2399,10 +2668,6 @@ watch(
 
 .lyric-floating-controls.is-transition-locking > * {
   pointer-events: none;
-}
-
-.lyric-floating-controls.is-transition-locking .lyric-page-toggle {
-  pointer-events: auto;
 }
 
 .lyric-controls-enter-active {
@@ -2540,63 +2805,49 @@ watch(
   text-align: right;
 }
 
-
-.lyric-floating-buttons {
+/* 控制行：♥ / 上一首 / 播放 / 下一首 / 队列 同一行，space-evenly 保证相邻间隔一致；
+   负边距抵消容器 36px 内边距，让 320px 宽的机型也能一行放下五个控件 */
+.lyric-control-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: clamp(30px, 12vw, 56px);
+  justify-content: space-evenly;
+  gap: 0;
+  margin: 0 -16px;
+  min-height: 70px;
   pointer-events: auto;
   touch-action: manipulation;
 }
 
-/* 操作行：左侧「歌词」胶囊、右侧队列按钮同处一行，两端对齐后不再与居中的播放控制争位置 */
-.bottom-action-row {
-  display: flex;
-  align-items: center;
-  /* 队列按钮恒定贴右；有歌词胶囊时由胶囊的 margin-right:auto 把它推到左侧 */
-  justify-content: flex-end;
-  gap: 12px;
-  min-height: 38px;
-  pointer-events: none;
-}
-
-.bottom-action-row > * {
-  pointer-events: auto;
-}
-
-.lyric-floating-back {
-  flex-shrink: 0;
-  min-width: 86px;
-  /* 撑开中间空隙：有胶囊时它居左、队列按钮居右；无胶囊时队列按钮仍贴右 */
-  margin-right: auto;
+/* 窄屏再往外吃一点内边距，保证 320~380px 机型的五个控件不至于挤在一起 */
+@media (max-width: 380px) {
+  .lyric-control-row {
+    margin: 0 -26px;
+  }
 }
 
 .mobile-queue-trigger {
   position: relative;
   flex-shrink: 0;
   z-index: 2;
-  width: 38px;
-  height: 38px;
-  border: 1px solid rgb(var(--s-cover) / 0.18);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: rgb(var(--s-cover));
-  background: rgb(var(--s-cover) / 0.08);
-  backdrop-filter: blur(18px);
+  background: transparent;
   opacity: 0.88;
   transition:
     opacity 180ms ease,
-    background-color 180ms ease,
-    border-color 180ms ease;
+    background-color 180ms ease;
 }
 
 .mobile-queue-trigger.open,
 .mobile-queue-trigger:active {
-  border-color: rgb(var(--s-cover) / 0.34);
-  background: rgb(var(--s-cover) / 0.16);
+  background: rgb(var(--s-cover) / 0.1);
   opacity: 1;
 }
 
@@ -2733,33 +2984,6 @@ watch(
   touch-action: manipulation;
 }
 
-.lyric-entry-bottom {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 16px;
-  border: 1px solid rgb(var(--s-cover) / 0.18);
-  border-radius: 999px;
-  background: rgb(var(--s-cover) / 0.08);
-  color: rgb(var(--s-cover) / 0.72);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  transition:
-    transform 180ms ease,
-    color 180ms ease,
-    background-color 180ms ease;
-  touch-action: manipulation;
-}
-
-.lyric-entry-bottom:active {
-  transform: scale(0.94);
-  background: rgb(var(--s-cover) / 0.14);
-  color: rgb(var(--s-cover) / 0.9);
-}
-
 .pad-portrait .cover-region {
   margin-top: calc(72px + var(--mobile-safe-top, var(--safe-area-top, 0px)));
   margin-bottom: 24px;
@@ -2813,8 +3037,9 @@ watch(
   top: calc(56px + var(--mobile-safe-top, var(--safe-area-top, 0px)));
   left: 0;
   right: 0;
-  display: flex;
-  flex-direction: row;
+  /* grid 只负责静态分栏；切歌词时列宽瞬切、位移用 transform 补间（合成器动画，不逐帧重排） */
+  display: grid;
+  grid-template-columns: 38fr 62fr;
   width: auto;
   height: calc(
     100% - 56px - var(--mobile-safe-top, var(--safe-area-top, 0px)) - 45px -
@@ -2824,8 +3049,10 @@ watch(
 }
 
 .landscape-left {
-  width: 38%;
+  position: relative;
+  width: 100%;
   height: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2833,6 +3060,7 @@ watch(
   padding: 8px 16px 6px;
   gap: 12px;
   transform: translateX(var(--landscape-cover-offset-x, 52px));
+  transition: opacity 260ms ease;
 }
 
 .landscape-cover {
@@ -2861,6 +3089,13 @@ watch(
   flex-direction: column;
   align-items: center;
   gap: 3px;
+  transition: opacity 180ms ease;
+}
+
+/* 切换帧整块藏起来，避开「文字宽度变化」那一帧的硬跳，之后再淡入 */
+.landscape-info.is-hidden {
+  opacity: 0;
+  transition: none;
 }
 
 .landscape-name {
@@ -2873,6 +3108,22 @@ watch(
   text-overflow: ellipsis;
 }
 
+.landscape-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* 分隔符只在「无歌词/隐藏歌词」的同行排版下出现 */
+.landscape-meta-sep {
+  display: none;
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+
 .landscape-ar-line,
 .landscape-album-line {
   display: inline-flex;
@@ -2880,10 +3131,35 @@ watch(
   gap: 4px;
   font-size: 14px;
   opacity: 0.75;
+  min-width: 0;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 无歌词/隐藏歌词：封面居中且纵向更宽裕，歌名独占一行，歌手/专辑合并成一行并各自截断，互不重叠 */
+.landscape-layout.no-lyric .landscape-info {
+  /* 居中态左栏是整幅宽度的 grid 单元格，用视口宽度取信息块宽度，
+     让歌名尽量完整显示，只有真的超长才折行省略 */
+  width: min(92vw, 720px);
+  max-width: none;
+}
+
+.landscape-layout.no-lyric .landscape-meta {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.landscape-layout.no-lyric .landscape-meta-sep {
+  display: inline;
+}
+
+.landscape-layout.no-lyric .landscape-ar-line,
+.landscape-layout.no-lyric .landscape-album-line {
+  max-width: calc(50% - 10px);
 }
 
 .landscape-ar-line .ar,
@@ -2897,9 +3173,44 @@ watch(
   opacity: 0.6;
 }
 
+/* 歌词列收起时（无歌词 / 手动隐藏）：左栏不再固定 38%，取消用户设定的横向偏移，
+   封面与歌曲信息在整幅宽度内居中，正好与底部居中的播放按钮同轴 */
+.landscape-layout.no-lyric {
+  grid-template-columns: 1fr;
+}
+
+.landscape-layout.no-lyric .landscape-left {
+  width: 100%;
+  /* 居中态不带用户设定的横向偏移 */
+  transform: none;
+}
+
+/* 居中态没有歌词列分担宽度，左栏是 shrink-to-fit：封面若继续按百分比取值会被压得很小，
+   改成按可用高度取尺寸，让居中后的封面撑满纵向空间 */
+.landscape-layout.no-lyric .landscape-cover {
+  width: clamp(180px, 50vh, 340px);
+  max-width: none;
+}
+
+/* 补间期间抬高层级：封面从歌词列上方掠过，不被歌词文字压住 */
+.landscape-layout.is-flipping .landscape-left {
+  z-index: 2;
+}
+
+.landscape-layout.no-lyric .landscape-right {
+  /* 脱离文档流：宽度不参与布局，只做淡出，切歌时不会逐帧重排整页 */
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .landscape-right {
   position: relative;
-  flex: 1;
+  transition: opacity 300ms ease;
   height: 100%;
   min-width: 0;
   display: flex;

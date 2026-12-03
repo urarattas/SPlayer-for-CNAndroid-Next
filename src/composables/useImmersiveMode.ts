@@ -86,9 +86,12 @@ export const useImmersiveMode = (isPlayerExpanded: Ref<boolean>) => {
   );
 
   /** 触摸恢复拦截层：bars 隐藏后首次触摸恢复 UI，shield 短暂保留以吞掉后续合成 click */
-  const tapRestoreEnabled = computed(
-    () => isAndroidTablet.value || useMobileLayout.value || isAndroid,
-  );
+  const tapRestoreEnabled = computed(() => {
+    // 手机端由 FullPlayerMobile 自己管理元信息显隐（底栏自动收起 + 歌词唤醒区），
+    // 这里再叠一层全屏拦截层会把封面/歌词页头部的首次点击全部吞掉
+    if (useMobileLayout.value && !isAndroidTablet.value) return false;
+    return isAndroidTablet.value || isAndroid || !useMobileLayout.value;
+  });
   const tapRestoreShield = ref(false);
   let tapRestoreShieldTimer: ReturnType<typeof setTimeout> | undefined;
 

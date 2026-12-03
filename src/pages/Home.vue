@@ -137,9 +137,10 @@ const openAlbum = (item: CoverItem): void => {
             >
               {{ hero.tag }}
             </STag>
+            <!-- 日推标题含歌名，超长时整行溢出卡片：允许换行（歌名尽量一行），并略降字号 -->
             <h2
-              class="truncate font-bold text-on-surface"
-              :class="useMobileLayout ? 'text-lg' : 'text-xl'"
+              class="max-w-full font-bold break-words text-balance text-on-surface"
+              :class="useMobileLayout ? 'text-base leading-snug' : 'text-xl'"
             >
               {{ hero?.title }}
             </h2>
