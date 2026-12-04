@@ -1927,7 +1927,6 @@ watch(
         <div
           ref="heroCoverLayerRef"
           class="lyric-hero-cover"
-          :class="{ 'is-closing': heroTransitionDirection === 'close' }"
           :style="heroCoverLayerStyle"
           @transitionend="onHeroCoverTransitionEnd"
         />
@@ -2286,12 +2285,6 @@ watch(
   opacity: 0;
 }
 
-/* 关闭末段让真实封面延迟淡入，和 Hero 封面交接，掩盖最后一帧的补沉感。 */
-.lyric-hero-active.lyric-hero-close .cover-shell {
-  opacity: 1;
-  transition: opacity 0.12s linear 0.38s;
-}
-
 .song-data {
   position: relative;
   z-index: 10;
@@ -2486,20 +2479,6 @@ watch(
   box-shadow: 0 0 20px 10px rgba(0, 0, 0, 0.1);
   will-change: left, top, width, height, transform, border-radius;
   transform: translateZ(0);
-}
-
-.lyric-hero-cover.is-closing {
-  animation: hero-cover-close-fade 0.12s linear 0.38s forwards;
-}
-
-@keyframes hero-cover-close-fade {
-  from {
-    opacity: 1;
-  }
-
-  to {
-    opacity: 0;
-  }
 }
 
 .lyric-hero-song-data {
