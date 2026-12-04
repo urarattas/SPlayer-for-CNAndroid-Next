@@ -94,7 +94,13 @@ const HERO_COVER_TRANSITION = `transform ${HERO_COVER_DURATION_MS}ms cubic-bezie
 const HERO_HANDOFF_FALLBACK_MS = HERO_COVER_DURATION_MS + 400;
 
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
-/** Hero 浮层封面取源与 PlayerCover 一致（原图），落地时与全屏封面是同一张图，不会换图闪烁 */
+/**
+ * 封面统一取原图（与 PlayerCover 同源）
+ *
+ * 歌词页头部的 50px 小封面曾经用 300px 缩略图，落地瞬间等于从 1024 的原图换到另一张
+ * 不同分辨率的位图：重采样差异 + 另一份 SImg 缓存条目各自挂载，就是竖屏落地时封面的「闪」。
+ * 两个状态共用同一个 url，落地只剩几何变化，画面逐像素连续。
+ */
 const lyricCoverSrc = computed(() => media.track?.coverOriginal || media.track?.cover);
 const pageTypes = computed<MobilePageType[]>(() => (hasLyric.value ? ["info", "lyric"] : ["info"]));
 const totalPages = computed(() => pageTypes.value.length);
@@ -1816,7 +1822,7 @@ watch(
             @click="toggleLyricByCover"
           >
             <div ref="lyricCoverRef" class="lyric-cover">
-              <SImg :src="media.track?.cover" class="size-full object-cover" decoding="async" />
+              <SImg :src="lyricCoverSrc" class="size-full object-cover" decoding="async" />
             </div>
             <div class="lyric-title-block min-w-0 flex-1 flex flex-col items-start">
               <div class="max-w-full flex flex-col items-start">
