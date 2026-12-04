@@ -433,6 +433,22 @@ const fontPxOf = (el: HTMLElement | null | undefined, fallback: number): number 
   return Number.isFinite(size) && size > 0 ? size : fallback;
 };
 
+/**
+ * 取元素的「视觉圆角」：CSS 圆角 × 自身变换的缩放
+ *
+ * PlayerCover 暂停时整体 scale-90，它的 32px 圆角实际只画出 28.8px；
+ * 浮层落地时若按 CSS 值补间，交接就会看到圆角突然收紧，这里按真实渲染值换算。
+ */
+const visualRadiusOf = (el: Element | null | undefined, fallback: number): number => {
+  if (!el) return fallback;
+  const style = getComputedStyle(el);
+  const radius = parseFloat(style.borderRadius);
+  if (!Number.isFinite(radius)) return fallback;
+  if (!style.transform || style.transform === "none") return radius;
+  const scale = Math.abs(new DOMMatrixReadOnly(style.transform).a);
+  return scale > 0 ? radius * scale : radius;
+};
+
 const finishHeroTransition = (): void => {
   window.clearTimeout(heroTransitionTimer);
   heroTransitionTimer = 0;
@@ -510,8 +526,8 @@ const openLyricPage = async (): Promise<void> => {
   heroTransitionDirection.value = "open";
   const coverFlight = getHeroFlightStyles(sourceCoverRect, targetCoverRect, {
     transition: HERO_COVER_TRANSITION,
-    sourceRadius: 32,
-    targetRadius: 6,
+    sourceRadius: visualRadiusOf(infoCoverRef.value?.firstElementChild, 32),
+    targetRadius: visualRadiusOf(lyricCoverRef.value, 6),
   });
   const titleFlight = getHeroFlightStyles(sourceTitleRect, targetTitleRect, {
     transition: HERO_TRANSITION,
@@ -604,8 +620,8 @@ const closeLyricPage = async (): Promise<void> => {
   }
   const coverFlight = getHeroFlightStyles(sourceCoverRect, targetCoverRect, {
     transition: HERO_COVER_TRANSITION,
-    sourceRadius: 6,
-    targetRadius: 32,
+    sourceRadius: visualRadiusOf(lyricCoverRef.value, 6),
+    targetRadius: visualRadiusOf(infoCoverRef.value?.firstElementChild, 32),
   });
   const titleFlight = getHeroFlightStyles(sourceTitleRect, targetTitleRect, {
     transition: HERO_TRANSITION,
