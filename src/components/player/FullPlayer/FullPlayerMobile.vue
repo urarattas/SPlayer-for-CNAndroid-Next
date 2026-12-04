@@ -1494,7 +1494,7 @@ watch(
       <div class="top-bar-right">
         <div
           v-if="canEnterImmersive || canExitLandscape || isImmersiveLandscape"
-          class="menu-icon"
+          class="menu-icon top-bar-fullscreen-button"
           @click="canExitLandscape || isImmersiveLandscape ? onExitImmersive() : onEnterImmersive()"
         >
           <IconLucideMinimize v-if="canExitLandscape || isImmersiveLandscape" :size="22" />
@@ -2182,8 +2182,10 @@ watch(
     transform 0.3s;
 }
 
-/* 歌词页只隐藏右侧的「全屏/收起」以外的按钮：左侧歌词开关是唯一入口，必须常驻 */
-.mobile-top-bar.is-lyric-open .top-bar-right > .menu-icon:not(.top-bar-collapse-button) {
+/* 歌词页只保留右侧的「全屏/收起」：左侧歌词开关是唯一入口，必须常驻，全屏也照旧可用 */
+.mobile-top-bar.is-lyric-open
+  .top-bar-right
+  > .menu-icon:not(.top-bar-collapse-button):not(.top-bar-fullscreen-button) {
   opacity: 0;
   pointer-events: none;
 }
