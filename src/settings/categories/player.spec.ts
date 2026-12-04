@@ -107,32 +107,12 @@ describe("播放过渡设置", () => {
     mocks.setSystem.mockResolvedValue(undefined);
   });
 
-  for (const confirmed of [false, true]) {
-    it(confirmed ? "开启交叉过渡时启用预载和缓存" : "取消确认时保留无过渡", async () => {
-      mocks.confirm.mockResolvedValue(confirmed);
-      const wrapper = mount(SettingsItem, {
-        props: { item: transitionItem },
-        global: {
-          plugins: [
-            createI18n({ legacy: false, locale: "zh-CN", missingWarn: false, fallbackWarn: false }),
-          ],
-          stubs: { SSelect: createButtonStub("crossfade") },
-        },
-      });
-      await wrapper.get("button").trigger("click");
-      await flushPromises();
-      expect(mocks.confirm).toHaveBeenCalledOnce();
-      expect(mocks.enabled).toBe(confirmed ? "crossfade" : "none");
-      expect(mocks.player.preloadNextTrack).toBe(confirmed);
-      expect(mocks.setSystem).toHaveBeenCalledTimes(confirmed ? 2 : 0);
-      wrapper.unmount();
-    });
-  }
+  it("过渡方式入口禁用（Android 尚未实现交叉过渡）", () => {
+    expect(transitionItem.disabled?.()).toBe(true);
+  });
 
-  it("缓存已开启时切换到过渡仍提示高占用", () => {
-    mocks.cache = { enabled: true, cacheStreaming: true };
+  it("确认条件只在切到交叉过渡时成立", () => {
     expect(transitionItem.confirm!.when!("crossfade")).toBe(true);
-    expect(transitionItem.confirm!.when!("automix")).toBe(true);
     expect(transitionItem.confirm!.when!("none")).toBe(false);
   });
 });

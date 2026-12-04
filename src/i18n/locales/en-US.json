@@ -2501,8 +2501,8 @@
       "word": "Word by Word"
     },
     "transitionMode": {
-      "label": "Transition mode",
-      "description": "Adjust how songs sound when they change",
+      "label": "Transition mode (not implemented)",
+      "description": "Crossfade isn't implemented on Android yet; track changes run natively in sequence with the next track's head audio preloaded",
       "none": "No transition",
       "crossfade": "Crossfade",
       "automix": "AutoMix"

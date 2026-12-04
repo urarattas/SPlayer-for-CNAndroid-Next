@@ -155,6 +155,9 @@ const playerCategory: SettingCategory = {
             { value: "crossfade", labelKey: "settings.transitionMode.crossfade" },
           ],
           defaultValue: "none",
+          // 交叉过渡需要双路混音，Android 端尚未实现（见 ROADMAP.md 的 M3 与 docs/crossfade.md），
+          // 先禁用入口，避免用户打开一个对原生播放没有任何作用的开关
+          disabled: () => true,
           confirm: {
             when: (next) => next === "crossfade",
             titleKey: "settings.confirm.highResourceTitle",

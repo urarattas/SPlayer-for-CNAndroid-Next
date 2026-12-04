@@ -47,7 +47,7 @@
 | --- | --------------------------------------- | ------ | ----------------------------------------------------------------------------------------------- |
 | M1  | 流媒体 Subsonic / Jellyfin / Emby       | P1     | 内嵌 Node 复刻适配器；Keystore 替 safeStorage；HTTP 路由替 streaming-cover://；先 Subsonic 打样 |
 | M2  | 插件歌词/封面匹配 matchLyric/matchCover | P1     | PR #4 已迁入插件 loader；补匹配路由 + 接通 withPluginPrefer                                     |
-| M3  | 播放器淡入淡出 / 音量归一化             | P2     | Media3 音量斜坡；ReplayGain 经 setPreampGain                                                    |
+| M3  | 播放过渡（交叉淡化）/ 音量归一化        | P2     | 交叉淡化 Android **未实现**（见第十一节）；当前仅预载下一首头部；ReplayGain 经 setPreampGain    |
 | M4  | 插件更新/菜单/控制 API                  | P2     | 关联 upstream #285 / #284 / #258                                                                |
 | M5  | 变调 setPitch                           | P3     | 不确定则判"不支持"并隐藏 UI                                                                     |
 
@@ -102,3 +102,45 @@
 - **O6 bridge 收敛**：`bridge.ts` 3521 行、245 处 `electronApi()` 死调用（Android 恒 isAndroid）。收敛可大幅瘦身，但与 upstream `src/` cherry-pick 冲突面大；**若继续吸收 upstream 修复则暂缓 O6**，否则可收敛。
 - **O7 同步策略**：分叉后改按需 cherry-pick `src/`、`shared/`；流程（挑拣范围、冲突处理、回归验证）写入 CONTRIBUTING / 本文档。
 - **O3 God 模块渐进拆分**：`mobile-server.ts` 3095 行（lyric/plugins/config/cache/stats 路由混杂）→ 按域拆路由模块；`MainPlayerLyricOverlayView.kt` 4402 行（渲染+时间轴+分段）→ 拆 renderer/timeline/segment；`PlaybackManager.kt` 2730 行（播放+会话+通知+FFT/EQ）→ 拆 session/notification/processor。均小步拆分 + 测试护航。
+
+## 十一、M3 播放过渡（Android 未实现，TODO）
+
+### 现状（2026-12-04 真机核验：MuMu Android 12 / media3 1.8.0）
+
+- 原生只有**串行硬切**：`STATE_ENDED → handleAutoAdvanceOnEnded → playFromQueue → startTrackFromState`（`setMediaSource` / `prepare` / `play`），单 ExoPlayer、单 MediaItem，既无重叠也无淡入淡出。
+- 桌面端交叉过渡依赖 Rust 引擎，Android 桥接为占位：`prepareNext` / `transitionPrepared` 返回 `UNSUPPORTED_ON_ANDROID`，`setFadeDuration` 只告警。
+- `status.transitioning` / `transitionMode` 从未被置位，`transition` / `transitionReady` 事件从未发出，PlayerBar glow 与 PlayerTimeInfo「过渡」占位永不出现。
+- 设置项「过渡方式」已禁用并标注（未实现），默认「无过渡」；子项 `transitionPreference` 随之不可达。
+- 已落地的前置能力：紧邻下一首的 URL 预解析 + 头部 2 MB 字节预取 + `DefaultPreloadManager` 首 10 s，起播时按 URL 命中复用 `PreloadMediaSource`（切歌首帧免冷启）。以上全部受设置项「预载下一首歌曲」控制：关闭后连 URL 预解析一并跳过，原生在 `syncApiContext` 收到该开关。
+
+### 前提结论
+
+Media3/ExoPlayer **不原生支持 crossfade**（[androidx/media#2](https://github.com/androidx/media/issues/2) 仍 open；[ExoPlayer#3438](https://github.com/google/ExoPlayer/issues/3438) 被标记 duplicate）。单 player 只有一条 `AudioSink → AudioTrack` 管线，`AudioProcessor` 只能看到串行流；`ConcatenatingMediaSource` / `setMediaItems` 只给 gapless，不给 overlap。因此要实现「过渡」必须新增一条音频通路。
+
+### 三条可行路线
+
+| 路线                     | 做法                                                                                                     | 参考项目                                                                                                                                                                                                                      | 风险                                                                               | 预估工作量        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------- |
+| A 双实例 + 音量斜坡      | 两个 ExoPlayer 轮转：曲尾 `R-F` 前起播副实例，等功率斜坡 `cos/sin`，交叉中点切换 MediaSession 委托与通知 | SimpMusic `CrossfadeExoPlayerAdapter`、[kotlinaudio 双 player](https://github.com/lovegaoshi/react-native-track-player)、[Retro Music `CrossFadePlayer` + `AudioFader`](https://github.com/RetroMusicPlayer/RetroMusicPlayer) | 高：MediaSession 单 player 语义、AudioFocus 交接、缓存双写竞争、双 AudioTrack 内存 | 600–900 行 Kotlin |
+| B 单 AudioTrack PCM 混音 | 副解码器出 PCM，在自定义 `AudioSink` 内与主路混音，单一输出                                              | 无成熟开源先例（见 ExoPlayer#3438 讨论）                                                                                                                                                                                      | 极高：时钟对齐、flush 爆音、EQ 一致性、时间轴语义                                  | 1200+ 行          |
+| C 保守淡出/淡入          | 曲尾按 RMS 找安静点后把 `player.volume` 降到 0，下一首起播后 300–800 ms 升回（无重叠）                   | [Symphony `RadioEffects.Fader`](https://github.com/zyrouge/symphony)、本项目桌面 `docs/crossfade.md`                                                                                                                          | 低：只需收敛「音量权威」                                                           | 150–250 行        |
+
+反向证据（说明主流选择是不做）：[Auxio #275](https://github.com/OxygenCobalt/Auxio/issues/275)（“crossfading is not possible currently with ExoPlayer”）、[Vanilla Music #394](https://github.com/vanilla-music/vanilla/issues/394)（与 ReplayGain 冲突，无计划）。
+
+### 建议顺序
+
+1. 先做 C：把音量收敛为 `userVolume × duckGain × rampGain` 单点写入 `player.volume`（现有 `setVolumeInternal` 直写会与斜坡互踩），并覆盖 play/pause/seek/切歌的斜坡中止。
+2. 再做 A：`sessionPlayer` 从单目标 `ForwardingPlayer` 改为可变委托；副实例 `handleAudioFocus=false`，焦点由播放线程统一持有；曲线与曲尾处理对齐 `docs/crossfade.md`（50 ms 帧 RMS 找安静处、跳过前导静音 −56 dBFS 起最多 8 s、等功率 `cos(πp/2)/sin(πp/2)`、0.95 软拐点限幅）。
+3. B 不作为首版方案：它并非「单个 ExoPlayer 内完成」，实质是自建混音管线。
+
+### 验收标准（设备可测）
+
+- `ENDED → 首帧出声` 的静音间隙：logcat 时间戳统计，交叉期相对当前基线显著下降（目标 p95 ≤ 300 ms，需先测基线）。
+- 交叉期总响度恒定 ±1 LU，无凹陷、无削波爆音。
+- MediaSession 元数据/通知切换点与听觉交叉点偏差 ≤ 200 ms；进度条不回跳。
+- 关闭过渡时行为与当前构建完全一致（可 A/B 混淆）。
+- 单曲循环、随机、FM 续池、seek、耳机拔出、后台切换均不残留第二实例、不丢 AudioFocus。
+
+### 未证实项（不要当结论）
+
+蓝牙 A2DP 输出延迟具体数值、低端机双 `AudioTrack` underrun 概率、SimpMusic 预建实例池的内存占用。

@@ -2500,8 +2500,8 @@
       "word": "逐字"
     },
     "transitionMode": {
-      "label": "过渡方式",
-      "description": "调整歌曲在交替时的播放效果",
+      "label": "过渡方式（未实现）",
+      "description": "交叉过渡尚未在 Android 端实现，当前切歌由原生串行切换，仅预载下一首头部音频",
       "none": "无过渡",
       "crossfade": "交叉过渡",
       "automix": "AutoMix 智能混音"
