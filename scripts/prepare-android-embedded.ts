@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { prepareNodejsMobileLibs } from "./prepare-nodejs-mobile-libs";
 
 const currentFile = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(currentFile), "..");
@@ -9,14 +9,6 @@ const rootDir = path.resolve(path.dirname(currentFile), "..");
 const pluginRoot = await realpath(path.join(rootDir, "node_modules", "nodejs-mobile-cordova"));
 const androidRoot = path.join(rootDir, "android");
 const generatedPluginRoot = path.join(androidRoot, "capacitor-cordova-android-plugins");
-const generatedBridgeRoot = path.join(
-  generatedPluginRoot,
-  "src",
-  "main",
-  "libs",
-  "cdvnodejsmobile",
-);
-const pluginLibnodeRoot = path.join(pluginRoot, "libs", "android", "libnode");
 const pluginAssetsRoot = path.join(pluginRoot, "install", "nodejs-mobile-cordova-assets");
 const embeddedNodeProjectRoot = path.join(rootDir, "dist", "capacitor", "nodejs-project");
 const appAssetsRoot = path.join(androidRoot, "app", "src", "main", "assets");
@@ -37,11 +29,6 @@ const generatedNodeJsFile = path.join(
   "NodeJS.java",
 );
 
-const targetRoots = [
-  path.join(androidRoot, "app", "libs", "cdvnodejsmobile"),
-  path.join(generatedPluginRoot, "libs", "cdvnodejsmobile"),
-];
-
 const ensureNodeJsPatched = async () => {
   const original = await readFile(generatedNodeJsFile, "utf8");
   const patched = original.replace(
@@ -50,18 +37,6 @@ const ensureNodeJsPatched = async () => {
   );
   if (patched !== original) {
     await writeFile(generatedNodeJsFile, patched, "utf8");
-  }
-};
-
-const inflateLibnodeBinaries = async (targetRoot: string) => {
-  const abiDirs = await realpath(path.join(targetRoot, "libnode", "bin")).catch(() => "");
-  if (!abiDirs) return;
-
-  for (const abi of ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]) {
-    const gzPath = path.join(targetRoot, "libnode", "bin", abi, "libnode.so.gz");
-    const soPath = path.join(targetRoot, "libnode", "bin", abi, "libnode.so");
-    const gzBuffer = await readFile(gzPath);
-    await writeFile(soPath, gunzipSync(gzBuffer));
   }
 };
 
@@ -123,23 +98,7 @@ const syncEmbeddedNodeAssets = async () => {
   });
 };
 
-for (const targetRoot of targetRoots) {
-  await mkdir(path.dirname(targetRoot), { recursive: true });
-  await rm(targetRoot, { recursive: true, force: true });
-  await cp(generatedBridgeRoot, targetRoot, {
-    recursive: true,
-    dereference: false,
-    verbatimSymlinks: true,
-  });
-  await rm(path.join(targetRoot, "libnode"), { recursive: true, force: true });
-  await cp(pluginLibnodeRoot, path.join(targetRoot, "libnode"), {
-    recursive: true,
-    dereference: false,
-    verbatimSymlinks: true,
-  });
-  await inflateLibnodeBinaries(targetRoot);
-}
-
+await prepareNodejsMobileLibs(pluginRoot);
 await ensureNodeJsPatched();
 await syncEmbeddedNodeAssets();
 

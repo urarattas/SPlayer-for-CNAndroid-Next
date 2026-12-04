@@ -90,7 +90,8 @@ pnpm typecheck                # 类型检查 (tsc + vue-tsc)
 pnpm lint / format            # ESLint 代码检查 / Prettier 自动格式化
 pnpm test:node / test:web     # 单元测试 (node:test / vitest)
 pnpm build:web                # 构建 Android WebView 资源包至 dist/capacitor
-pnpm cap:sync                 # 同步 dist/capacitor 资源至 android/ 目录
+pnpm cap:sync                 # 同步 dist/capacitor 资源至 android/ 目录（含原生库重铺）
+pnpm prepare:nodejs-libs      # 重铺 cordova 生成工程的 CMake/libnode：cap sync 会清掉这些文件
 pnpm build:android:node       # 打包嵌入式 API (API/mobile-entry.ts) 供 nodejs-mobile 使用
 pnpm prepare:android:embedded # 复制嵌入式 Node 资源至 android/ 资源目录
 pnpm build:android            # 完整安卓构建流水线 (build:web -> cap:sync -> build:android:node -> prepare)
@@ -238,7 +239,7 @@ _注意：Android 端音频源必须是 WebView 或 ExoPlayer 安全的有效 UR
    - 不参与飞行的副信息（标签、专辑、来源等）在动画起飞前先行淡出，返回时淡入。
 7. **原生歌词层全局置顶误触避让**：原生歌词 View 叠加在 WebView 之上，默认优先吞噬所有触摸事件。当展示竖屏快捷操作弹窗时，必须由前端通过 `touchExclusionSelector` 获取 DOM 物理像素矩形，逐帧推送给原生层注册避让区，避免弹窗点击被穿透识别为歌词点击定位。
 8. **内嵌 Node API 禁止劫持全局 DNS**：切勿在 `API/mobile-entry.ts` 中猴子补丁篡改全局 `dns.lookup`，否则会导致 `listen(13233, "127.0.0.1")` 被 Fake-IP 代理篡改造成端口绑定失败。DNS 覆盖已收敛于 `API/public-dns.ts` 中的 Agent 级控制。内嵌环境为 **Node 12.19.0**，不支持全局 fetch、`node:` 协议前缀（靠 esbuild 插件剥离）和现代 API。
-9. **依赖安装后补丁链条**：`postinstall` 必须执行 `tsx scripts/patch-nodejs-mobile-cordova.ts`，否则 Android 构建必定失败。安装依赖须在常规终端进行，避免沙盒环境报 EPERM 错误。
+9. **依赖安装后补丁链条**：`postinstall` 必须执行 `tsx scripts/patch-nodejs-mobile-cordova.ts`，否则 Android 构建必定失败。安装依赖须在常规终端进行，避免沙盒环境报 EPERM 错误。同一链条上还有 `cap sync`：它会整目录重建 `android/capacitor-cordova-android-plugins`，把 Gradle CMake 依赖的 `libs/cdvnodejsmobile`（CMakeLists / native-lib.cpp / cordova-bridge.cpp / libnode.so）一起删掉，随后 `configureCMakeDebug` 直接报 CXX1400。`pnpm cap:sync` 已内置 `prepare:nodejs-libs` 复原这一步，绕过它直接跑 `npx cap sync android` 后必须补跑一次。
 10. **WebView 字体与缓存规范**：`MainActivity` 必须锁定 `config.fontScale = 1.0f`，版本升级时必须清理 WebView 缓存。
 
 ---

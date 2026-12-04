@@ -41,10 +41,11 @@
     "docs:preview": "vitepress preview docs",
     "dev": "vite --config vite.config.android.ts",
     "build:web": "node scripts/gen-build-version.mjs && vite build --config vite.config.android.ts",
-    "cap:sync": "cap sync android",
+    "cap:sync": "cap sync android && pnpm prepare:nodejs-libs",
+    "prepare:nodejs-libs": "tsx scripts/prepare-nodejs-mobile-libs.ts",
     "build:android:node": "tsx scripts/build-android-node.ts",
     "prepare:android:embedded": "tsx scripts/prepare-android-embedded.ts",
-    "build:android": "pnpm build:web && cap sync android && pnpm build:android:node && pnpm prepare:android:embedded",
+    "build:android": "pnpm build:web && pnpm cap:sync && pnpm build:android:node && pnpm prepare:android:embedded",
     "android:check": "cd android && gradlew ktlintCheck compileKotlin detekt",
     "android:format": "cd android && gradlew ktlintFormat",
     "version:gen": "node scripts/gen-build-version.mjs"
