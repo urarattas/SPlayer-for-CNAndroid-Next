@@ -460,12 +460,19 @@ object AudioCacheProvider {
     val ttlIndex = AudioPrefetchTtlIndex.getInstance(appContext)
     val probeLength = if (length == Long.MAX_VALUE) DEFAULT_PREFETCH_BYTES else length
     val cachedBytes = cache.getCachedBytes(cacheKey, 0, probeLength)
-    if (length != Long.MAX_VALUE && cachedBytes >= length) {
-      ttlIndex.markAccess(cacheKey)
-      synchronized(inFlight) {
-        inFlight.remove(inFlightKey)
+    if (length != Long.MAX_VALUE) {
+      // 源文件短于预取长度（试听片段 / 小文件）时以真实总长为完成线：
+      // 否则 cachedBytes 永远到不了 length，同一段头部会被每次调度重新下一遍，
+      // 既白耗流量又和播放流抢带宽（表现为缓冲反复跌破水位）
+      val knownLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+      val expectedBytes = if (knownLength in 1 until length) knownLength else length
+      if (cachedBytes >= expectedBytes) {
+        ttlIndex.markAccess(cacheKey)
+        synchronized(inFlight) {
+          inFlight.remove(inFlightKey)
+        }
+        return
       }
-      return
     }
 
     val cancelFlag = AtomicBoolean(false)

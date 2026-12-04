@@ -128,6 +128,7 @@ const toNativeSongId = (id: string | undefined): number => {
 class MediaSessionManager {
   private customActionUnsubscribe: (() => void) | null = null;
   private queueWatchStop: (() => void) | null = null;
+  private preloadWatchStop: (() => void) | null = null;
 
   /** 初始化媒体会话：注册 customAction 监听 + 队列变更自动推送 + 同步 API 上下文 */
   public init(): void {
@@ -150,6 +151,14 @@ class MediaSessionManager {
       );
     }
 
+    // 「预载下一首歌曲」开关即时下发：否则要等到下一次切歌或下次启动才生效
+    if (!this.preloadWatchStop) {
+      this.preloadWatchStop = watch(
+        () => useSettingsStore().player.preloadNextTrack,
+        () => void this.syncAndroidApiContext(true),
+      );
+    }
+
     // 同步 API 上下文
     void this.syncAndroidApiContext();
   }
@@ -163,6 +172,10 @@ class MediaSessionManager {
     if (this.queueWatchStop) {
       this.queueWatchStop();
       this.queueWatchStop = null;
+    }
+    if (this.preloadWatchStop) {
+      this.preloadWatchStop();
+      this.preloadWatchStop = null;
     }
     if (queuePushTimer !== undefined) {
       window.clearTimeout(queuePushTimer);
@@ -255,6 +268,8 @@ class MediaSessionManager {
         playSongDemo: settings.player.allowTrialPlay === true,
         songCacheEnabled: settings.system.cache?.songCache?.enabled === true,
         preferPluginSource: settings.player.preferPluginSource === true,
+        // 关闭后原生不再预解析下一曲 URL、不写头部缓存、不注册 DefaultPreloadManager
+        preloadNextTrack: settings.player.preloadNextTrack === true,
         pluginSources: buildPluginSourceCandidates(),
         force,
       });

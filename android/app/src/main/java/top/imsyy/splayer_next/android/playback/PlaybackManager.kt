@@ -238,6 +238,14 @@ class PlaybackManager private constructor(
   @Volatile
   private var songCacheEnabled = false
 
+  /**
+   * 用户设置「预载下一首歌曲」：关闭后不再预解析下一曲 URL、不写音频头部缓存、不注册 DefaultPreloadManager。
+   *
+   * 默认 true 与未接入该开关时的行为保持一致；真实取值由前端 `syncApiContext` 下发。
+   */
+  @Volatile
+  private var preloadNextTrackEnabled = true
+
   private var pendingSeekPositionMs = C.TIME_UNSET
   private var pendingSeekDeadlineMs = 0L
 
@@ -1034,6 +1042,7 @@ class PlaybackManager private constructor(
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
     preferPluginSourceState: Boolean,
+    preloadNextTrackState: Boolean,
   ) = onPlaybackThread {
     syncApiContextInternal(
       baseUrl,
@@ -1045,6 +1054,7 @@ class PlaybackManager private constructor(
       songCacheEnabledState,
       pluginSourcesState,
       preferPluginSourceState,
+      preloadNextTrackState,
     )
   }
 
@@ -1059,6 +1069,7 @@ class PlaybackManager private constructor(
     songCacheEnabledState: Boolean,
     pluginSourcesState: Map<String, List<String>>,
     preferPluginSourceState: Boolean,
+    preloadNextTrackState: Boolean,
   ) {
     apiBaseUrl = baseUrl?.trim() ?: ""
     cookie = cookieValue?.trim() ?: ""
@@ -1066,6 +1077,7 @@ class PlaybackManager private constructor(
     playSongDemo = playSongDemoState
     songCacheEnabled = songCacheEnabledState
     preferPluginSource = preferPluginSourceState
+    preloadNextTrackEnabled = preloadNextTrackState
     if (!level.isNullOrEmpty()) {
       songLevel = level
     }
@@ -1087,7 +1099,12 @@ class PlaybackManager private constructor(
       playbackQueue.invalidateUpcomingUrls()
       releaseNextTrackPreload()
     }
-    prefetchUpcomingUrls()
+    if (!preloadNextTrackEnabled) {
+      // 关闭「预载下一首」：立刻摘掉已注册的预载项；进行中的一次头部预取会自行结束
+      releaseNextTrackPreload()
+    } else {
+      prefetchUpcomingUrls()
+    }
   }
 
   fun syncRemoteState(
@@ -1800,27 +1817,38 @@ class PlaybackManager private constructor(
   }
 
   private fun prefetchUpcomingUrls() {
+    // 用户关闭「预载下一首歌曲」时不做任何预备工作：连 URL 预解析也一并跳过
+    if (!preloadNextTrackEnabled) return
     // 缓冲水位过低时后台预取会直接吃掉播放流带宽，暂停到水位恢复
     if (backgroundTransfersSuspended) return
-    val resolvedUrls = playbackQueue.peekUpcomingResolvedUrls(2)
-    for (url in resolvedUrls) {
-      // 队列回绕（单曲队列 / 最后一首）会给出当前曲 URL，预取它只会与播放流抢同一条连接
-      if (url == currentSource) continue
-      AudioCacheProvider.prefetchUrl(appContext, url)
-    }
+    prefetchNextTrackHead()
 
     val upcoming = playbackQueue.peekUpcomingUnresolved(3)
     for (t in upcoming) {
       urlResolver.prefetchAsync(t, playbackQueue) {
-        val resolvedUrl = playbackQueue.findUrlForTrack(t)
-        if (!resolvedUrl.isNullOrEmpty()) {
-          AudioCacheProvider.prefetchUrl(appContext, resolvedUrl)
+        // 池线程回调：下一曲 URL 就绪后回到播放线程重排头部预取与预载
+        runOnPlaybackThread {
+          prefetchNextTrackHead()
+          scheduleNextTrackPreload()
         }
-        // 池线程回调：下一曲 URL 就绪后重排预载
-        runOnPlaybackThread { scheduleNextTrackPreload() }
       }
     }
     scheduleNextTrackPreload()
+  }
+
+  /**
+   * 预取紧邻下一首的音频头部字节（切歌交接唯一需要的缓存）。
+   *
+   * 同一时刻只保留一份头部预取：`prefetchUrl` 带「取消上一份」语义，一次预取多首会互相打断，
+   * 单线程执行器上实际只有最后提交的那首能写完整（通常是下一首之后的曲目），
+   * 真正需要的下一首反而拿不到头部缓存。
+   */
+  private fun prefetchNextTrackHead() {
+    val next = playbackQueue.peekUpcomingTracks(1).firstOrNull() ?: return
+    val nextUrl = next.url
+    // 队列回绕（单曲队列 / 最后一首）会给出当前曲 URL，预取它只会与播放流抢同一条连接
+    if (nextUrl.isNullOrEmpty() || nextUrl == currentSource) return
+    AudioCacheProvider.prefetchUrl(appContext, nextUrl)
   }
 
   /**
@@ -1829,6 +1857,11 @@ class PlaybackManager private constructor(
    */
   private fun scheduleNextTrackPreload() {
     val manager = preloadManager ?: return
+    // 开关关闭时摘掉已有预载项，避免继续占用带宽与解码器
+    if (!preloadNextTrackEnabled) {
+      releaseNextTrackPreload()
+      return
+    }
     if (backgroundTransfersSuspended) return
     val next = playbackQueue.peekUpcomingTracks(1).firstOrNull { it.playable() }
     val nextUrl = next?.url
